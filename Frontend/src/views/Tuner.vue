@@ -152,10 +152,11 @@ const connectWebSocket = async () => {
       hasAudioFrames.value = true
       websocket?.sendAudio(audioFrame)
     })
-    const query = new URLSearchParams({
-      sample_rate: String(sampleRate),
-      target_notes: JSON.stringify(activeTargetNotes.value)
-    })
+    const query = new URLSearchParams({ sample_rate: String(sampleRate) })
+    // 标准吉他保持既有协议与后端默认路径；仅非标准配置传递目标音符。
+    if (selectedPreset.value !== 'standard') {
+      query.set('target_notes', JSON.stringify(activeTargetNotes.value))
+    }
     websocket = new TunerWebSocket(`ws://localhost:8000/ws/tuner?${query.toString()}`)
     
     websocket.onOpen(() => {
