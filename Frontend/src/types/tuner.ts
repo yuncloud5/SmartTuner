@@ -9,6 +9,9 @@ export interface TuningResult {
   midi_note: number;
 }
 
-export interface WebSocketResponse extends TuningResult {
-  silence: boolean;
+export interface SilenceResponse {
+  silence: true;
+  calibrating?: boolean;
 }
+
+export type WebSocketResponse = TuningResult | SilenceResponse;

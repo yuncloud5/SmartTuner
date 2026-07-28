@@ -25,6 +25,7 @@ import numpy as np
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from app.realtime.buffer import AudioBuffer
+from app.realtime.silence_gate import AdaptiveSilenceGate
 from app.realtime.tuner import RealTimeTuner
 from app.music.note_converter import frequency_to_note
 
@@ -42,6 +43,10 @@ ANALYSIS_WINDOW_SIZE: int = 4096
 
 # 缓冲区大小（采样帧数），设为窗口的 2 倍以容纳滑动数据
 BUFFER_SIZE: int = ANALYSIS_WINDOW_SIZE * 2
+
+# 每个连接先用 1 秒原始音频估计环境噪声，再按噪声底动态设定门限。
+SILENCE_CALIBRATION_SECONDS: float = 1.0
+SILENCE_NOISE_MULTIPLIER: float = 4.0
 
 
 # ============================================================
@@ -78,6 +83,10 @@ async def websocket_tuner(
     # 为每个连接创建独立的调音器和缓冲区
     tuner = RealTimeTuner(sample_rate=sample_rate)
     buffer = AudioBuffer(max_size=BUFFER_SIZE)
+    silence_gate = AdaptiveSilenceGate(
+        calibration_samples=max(1, round(sample_rate * SILENCE_CALIBRATION_SECONDS)),
+        noise_multiplier=SILENCE_NOISE_MULTIPLIER,
+    )
 
     logger.info(
         "WebSocket 调音连接已建立 (sample_rate=%d)", sample_rate
@@ -94,6 +103,10 @@ async def websocket_tuner(
                 await websocket.send_json({"error": "无效的音频数据"})
                 continue
 
+            # 根据原始分帧校准/判断噪声；样本累计保证校准时长不依赖网络分帧大小。
+            is_calibrating = silence_gate.is_calibrating
+            should_analyze = silence_gate.accepts(audio)
+
             # 写入滑动窗口缓冲区
             buffer.write(audio)
 
@@ -103,6 +116,13 @@ async def websocket_tuner(
 
             # 取出分析窗口
             window = buffer.read_window(ANALYSIS_WINDOW_SIZE)
+
+            # 校准和噪声片段不进入归一化与 YIN，避免弱环境低频被放大成音高。
+            if not should_analyze:
+                await websocket.send_json(
+                    {"silence": True, "calibrating": is_calibrating}
+                )
+                continue
 
             # 执行调音分析（在线程池中运行以避免阻塞事件循环）
             result = await asyncio.to_thread(tuner.process, window)

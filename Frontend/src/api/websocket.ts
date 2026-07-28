@@ -1,4 +1,4 @@
-import { TuningResult } from '@/types/tuner'
+import { WebSocketResponse } from '@/types/tuner'
 
 export class TunerWebSocket {
   private ws: WebSocket | null = null
@@ -7,7 +7,7 @@ export class TunerWebSocket {
   private maxReconnectAttempts: number = 5
   private reconnectDelay: number = 1000
   private shouldReconnect: boolean = false
-  private onMessageCallback: ((data: TuningResult | { silence: boolean }) => void) | null = null
+  private onMessageCallback: ((data: WebSocketResponse) => void) | null = null
   private onErrorCallback: ((error: Event) => void) | null = null
   private onOpenCallback: (() => void) | null = null
   private onCloseCallback: (() => void) | null = null
@@ -128,7 +128,7 @@ export class TunerWebSocket {
   /**
    * 设置消息回调
    */
-  onMessage(callback: (data: TuningResult | { silence: boolean }) => void): void {
+  onMessage(callback: (data: WebSocketResponse) => void): void {
     this.onMessageCallback = callback
   }
 

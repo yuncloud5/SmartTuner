@@ -19,7 +19,7 @@
       
       <div v-if="tunerStore.isSilence" class="silence-message">
         <el-alert type="info" :closable="false">
-          未检测到音频信号，请确保麦克风已启用并发出声音
+          {{ isCalibrating ? '正在校准环境噪声，请保持安静片刻…' : '未检测到稳定音频信号，请确保麦克风已启用并发出声音' }}
         </el-alert>
       </div>
     </div>
@@ -38,6 +38,7 @@ const tunerStore = useTunerStore()
 const isConnected = ref(false)
 const connecting = ref(false)
 const connectionError = ref<string | null>(null)
+const isCalibrating = ref(false)
 
 let websocket: TunerWebSocket | null = null
 let microphone: MicrophoneCapture | null = null
@@ -61,13 +62,16 @@ const connectWebSocket = async () => {
     websocket.onOpen(() => {
       isConnected.value = true
       connecting.value = false
+      isCalibrating.value = true
       console.log('WebSocket connected successfully')
     })
     
     websocket.onMessage((data) => {
       if ('silence' in data && data.silence) {
+        isCalibrating.value = Boolean(data.calibrating)
         tunerStore.reset()
       } else {
+        isCalibrating.value = false
         // TypeScript类型断言
         const result = data as any
         tunerStore.updateResult({
@@ -117,6 +121,7 @@ const disconnectWebSocket = async () => {
   await microphone?.stop()
   microphone = null
   isConnected.value = false
+  isCalibrating.value = false
   tunerStore.reset()
 }
 

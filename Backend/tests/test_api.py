@@ -30,7 +30,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), os.pardir))
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.api.websocket import _bytes_to_float32
+from app.api.websocket import SILENCE_CALIBRATION_SECONDS, _bytes_to_float32
 
 
 # ============================================================
@@ -262,6 +262,30 @@ class TestWebSocketTuner:
             if not response["silence"]:
                 assert "frequency" in response
                 assert "status" in response
+
+    def test_websocket_calibrates_silence_then_accepts_e2(self, client: TestClient) -> None:
+        """校准静音后，同一连接应接受稳定的 E2 信号。"""
+        sample_rate = 16000
+        with client.websocket_connect("/ws/tuner?sample_rate=16000") as ws:
+            silence = np.zeros(4096, dtype=np.float32)
+            calibration_messages = int(np.ceil(sample_rate * SILENCE_CALIBRATION_SECONDS / 4096))
+            for _ in range(calibration_messages):
+                ws.send_bytes(silence.tobytes())
+                response = ws.receive_json()
+                assert response == {"silence": True, "calibrating": True}
+
+            frames = 4096
+            t = np.arange(frames, dtype=np.float64) / sample_rate
+            e2 = (0.8 * np.sin(2 * np.pi * 82.41 * t)).astype(np.float32)
+            ws.send_bytes(e2.tobytes())
+            first_response = ws.receive_json()
+            ws.send_bytes(e2.tobytes())
+            response = ws.receive_json()
+
+            assert first_response.get("silence") in (True, False)
+            assert response["silence"] is False
+            assert response["target_note"] == "E2"
+            assert response["frequency"] == pytest.approx(82.4, abs=3.0)
 
     def test_websocket_json_fallback(self, client: TestClient) -> None:
         """WebSocket 发送 JSON 编码数据应被正确解析。"""
