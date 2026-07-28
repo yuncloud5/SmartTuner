@@ -37,6 +37,7 @@
     <div v-else class="tuner-content">
       <el-button type="danger" @click="disconnectWebSocket">停止调音</el-button>
       <p class="active-targets">本次目标（1→6）：{{ activeTargetNotes.join(' · ') }}</p>
+      <p :class="['input-level', { waiting: !hasAudioFrames }]">{{ inputLevelText }}</p>
       
       <div class="tuner-display">
         <NoteDisplay />
@@ -65,6 +66,8 @@ const isConnected = ref(false)
 const connecting = ref(false)
 const connectionError = ref<string | null>(null)
 const isCalibrating = ref(false)
+const hasAudioFrames = ref(false)
+const inputRms = ref(0)
 
 type TuningPreset = 'standard' | 'drop_d' | 'open_g' | 'custom'
 
@@ -83,6 +86,11 @@ const activeTargetNotes = computed(() => (
   selectedPreset.value === 'custom'
     ? customTargetNotes.value
     : tuningPresets[selectedPreset.value]
+))
+const inputLevelText = computed(() => (
+  hasAudioFrames.value
+    ? `当前输入电平：${inputRms.value.toFixed(4)} RMS`
+    : '正在等待浏览器音频帧…'
 ))
 
 let websocket: TunerWebSocket | null = null
@@ -127,10 +135,18 @@ const connectWebSocket = async () => {
   
   connecting.value = true
   connectionError.value = null
+  hasAudioFrames.value = false
+  inputRms.value = 0
   
   try {
     microphone = new MicrophoneCapture()
     const sampleRate = await microphone.start((audioFrame) => {
+      let sumOfSquares = 0
+      for (const sample of audioFrame) {
+        sumOfSquares += sample * sample
+      }
+      inputRms.value = Math.sqrt(sumOfSquares / audioFrame.length)
+      hasAudioFrames.value = true
       websocket?.sendAudio(audioFrame)
     })
     const query = new URLSearchParams({
@@ -206,6 +222,8 @@ const disconnectWebSocket = async () => {
   microphone = null
   isConnected.value = false
   isCalibrating.value = false
+  hasAudioFrames.value = false
+  inputRms.value = 0
   tunerStore.reset()
 }
 
@@ -275,6 +293,16 @@ onUnmounted(() => {
 .active-targets {
   color: #2c3e50;
   font-weight: 600;
+}
+
+.input-level {
+  margin: 0;
+  color: #276749;
+  font-size: 14px;
+}
+
+.input-level.waiting {
+  color: #b7791f;
 }
 
 .error-message {

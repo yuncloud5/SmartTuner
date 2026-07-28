@@ -18,11 +18,11 @@ class AdaptiveSilenceGate:
     def __init__(
         self,
         minimum_rms: float = 1e-3,
-        noise_multiplier: float = 4.0,
+        noise_multiplier: float = 2.5,
         calibration_samples: int = 16000,
         adaptation_rate: float = 0.05,
         maximum_threshold: float = 0.05,
-        minimum_noise_floor: float = 0.003,
+        minimum_noise_floor: float = 0.0008,
     ) -> None:
         if minimum_rms < 0:
             raise ValueError("minimum_rms 不能小于 0")

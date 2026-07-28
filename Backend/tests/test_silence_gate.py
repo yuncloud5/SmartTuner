@@ -105,3 +105,17 @@ class TestAdaptiveSilenceGate:
         assert gate.threshold == pytest.approx(0.012)
         assert not gate.accepts(_window(0.01))
         assert gate.accepts(_window(0.02))
+
+    def test_quiet_microphone_uses_measured_noise_floor(self) -> None:
+        """较安静的笔记本麦克风不应被固定高门限永久屏蔽。"""
+        gate = AdaptiveSilenceGate(
+            calibration_samples=200,
+            minimum_noise_floor=0.0008,
+            noise_multiplier=2.5,
+        )
+        gate.accepts(_window(0.0014))
+        gate.accepts(_window(0.0014))
+
+        assert gate.threshold == pytest.approx(0.0035)
+        assert not gate.accepts(_window(0.0030))
+        assert gate.accepts(_window(0.0040))

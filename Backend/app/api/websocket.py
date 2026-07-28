@@ -47,7 +47,7 @@ BUFFER_SIZE: int = ANALYSIS_WINDOW_SIZE * 2
 
 # 每个连接先用 1 秒原始音频估计环境噪声，再按噪声底动态设定门限。
 SILENCE_CALIBRATION_SECONDS: float = 1.0
-SILENCE_NOISE_MULTIPLIER: float = 4.0
+SILENCE_NOISE_MULTIPLIER: float = 2.5
 
 
 # ============================================================
