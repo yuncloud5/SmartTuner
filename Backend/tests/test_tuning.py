@@ -270,6 +270,25 @@ class TestTuningEngineInit:
         engine = TuningEngine.from_guitar_standard(in_tune_threshold=15.0)
         assert engine.in_tune_threshold == 15.0
 
+    def test_from_note_names_creates_custom_tuning(self) -> None:
+        """自定义目标音符应保留顺序并用于目标匹配。"""
+        engine = TuningEngine.from_note_names(
+            ["E4", "B3", "G3", "D3", "A2", "D2"]
+        )
+        result = engine.analyze(midi_to_frequency(38))
+
+        assert engine.string_names == ["E4", "B3", "G3", "D3", "A2", "D2"]
+        assert result.target_note == "D2"
+        assert result.string_index == 6
+        assert result.status is TuningStatus.IN_TUNE
+
+    @pytest.mark.parametrize("notes", [[], ["E2"] * 13, ["not-a-note"]])
+    def test_from_note_names_rejects_invalid_configuration(
+        self, notes: list[str]
+    ) -> None:
+        with pytest.raises(ValueError):
+            TuningEngine.from_note_names(notes)
+
     def test_string_names(self) -> None:
         """string_names 按弦编号升序返回音符名称。"""
         engine = TuningEngine.from_guitar_standard()

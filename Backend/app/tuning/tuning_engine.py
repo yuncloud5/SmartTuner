@@ -27,6 +27,7 @@ from app.music.note_converter import (
     frequency_to_note,
     midi_to_frequency,
     midi_to_note_name,
+    note_name_to_midi,
 )
 
 
@@ -199,6 +200,32 @@ class TuningEngine:
             配置了吉他标准调弦的调音引擎实例。
         """
         return cls(strings=GUITAR_STANDARD, in_tune_threshold=in_tune_threshold)
+
+    @classmethod
+    def from_note_names(
+        cls,
+        note_names: list[str],
+        in_tune_threshold: float = 5.0,
+    ) -> TuningEngine:
+        """根据有序目标音符创建调音引擎。
+
+        音符位置会映射为 1-based 的弦号/目标序号。支持 1 至 12 个
+        目标，便于自定义调弦和后续扩展到其他乐器。
+        """
+        if not isinstance(note_names, list):
+            raise TypeError("note_names 必须为音符名称列表")
+        if not 1 <= len(note_names) <= 12:
+            raise ValueError("目标音符数量必须在 1 到 12 之间")
+
+        strings: dict[int, StringConfig] = {}
+        for index, note_name in enumerate(note_names, start=1):
+            midi_note = note_name_to_midi(note_name)
+            strings[index] = StringConfig(
+                midi_note=midi_note,
+                note_name=midi_to_note_name(midi_note),
+                frequency=midi_to_frequency(midi_note),
+            )
+        return cls(strings=strings, in_tune_threshold=in_tune_threshold)
 
     # ---------- 属性 ----------
 

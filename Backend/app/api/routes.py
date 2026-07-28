@@ -18,6 +18,7 @@ from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 
 from app.realtime.tuner import RealTimeTuner
+from app.tuning.tuning_engine import TuningEngine
 
 # ============================================================
 # Pydantic 响应模型
@@ -82,6 +83,10 @@ class AnalyzeRequest(BaseModel):
         gt=0,
         description="音频采样率（Hz）",
     )
+    target_notes: Optional[list[str]] = Field(
+        default=None,
+        description="可选的有序目标音符列表，例如 [\"E4\", \"B3\", ..., \"E2\"]",
+    )
 
 
 class HealthResponse(BaseModel):
@@ -101,7 +106,10 @@ router = APIRouter(prefix="/api/tuning", tags=["tuning"])
 _tuner_cache: dict[int, RealTimeTuner] = {}
 
 
-def _get_tuner(sample_rate: int) -> RealTimeTuner:
+def _get_tuner(
+    sample_rate: int,
+    target_notes: Optional[list[str]] = None,
+) -> RealTimeTuner:
     """
     获取指定采样率的 RealTimeTuner 实例（缓存复用）。
 
@@ -115,6 +123,10 @@ def _get_tuner(sample_rate: int) -> RealTimeTuner:
     RealTimeTuner
         对应采样率的调音控制器实例。
     """
+    if target_notes is not None:
+        engine = TuningEngine.from_note_names(target_notes)
+        return RealTimeTuner(sample_rate=sample_rate, tuning_engine=engine)
+
     if sample_rate not in _tuner_cache:
         _tuner_cache[sample_rate] = RealTimeTuner(sample_rate=sample_rate)
     return _tuner_cache[sample_rate]
@@ -182,7 +194,13 @@ async def analyze_audio(request: AnalyzeRequest) -> TuningResponse:
             detail="音频数据为空",
         )
 
-    tuner = _get_tuner(request.sample_rate)
+    try:
+        tuner = _get_tuner(request.sample_rate, request.target_notes)
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"目标调弦配置无效: {exc}",
+        ) from exc
 
     try:
         result = tuner.process(audio)

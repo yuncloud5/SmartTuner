@@ -1,8 +1,33 @@
 <template>
   <div class="tuner-view">
     <h1>SmartTuner - 智能乐器调音器</h1>
-    
+
     <div v-if="!isConnected" class="connection-status">
+      <section class="tuning-settings" aria-labelledby="tuning-settings-title">
+        <h2 id="tuning-settings-title">目标调弦</h2>
+        <p>选择预设，或逐根弦设置本次调音的目标音符（按 1 弦高音至 6 弦低音）。</p>
+        <label class="preset-selector">
+          预设
+          <select v-model="selectedPreset">
+            <option value="standard">标准吉他（6→1：E A D G B E）</option>
+            <option value="drop_d">Drop D（6→1：D A D G B E）</option>
+            <option value="open_g">Open G（6→1：D G D G B D）</option>
+            <option value="custom">自定义</option>
+          </select>
+        </label>
+
+        <p class="active-targets">当前目标（1→6）：{{ activeTargetNotes.join(' · ') }}</p>
+
+        <div v-if="selectedPreset === 'custom'" class="custom-targets">
+          <label v-for="(_, index) in customTargetNotes" :key="index">
+            第 {{ index + 1 }} 弦{{ index === 0 ? '（高音）' : index === 5 ? '（低音）' : '' }}
+            <select v-model="customTargetNotes[index]" @change="persistCustomTuning">
+              <option v-for="note in noteOptions" :key="note" :value="note">{{ note }}</option>
+            </select>
+          </label>
+        </div>
+      </section>
+
       <el-button type="primary" @click="connectWebSocket" :loading="connecting">
         {{ connecting ? '连接中...' : '开始调音' }}
       </el-button>
@@ -11,6 +36,7 @@
     
     <div v-else class="tuner-content">
       <el-button type="danger" @click="disconnectWebSocket">停止调音</el-button>
+      <p class="active-targets">本次目标（1→6）：{{ activeTargetNotes.join(' · ') }}</p>
       
       <div class="tuner-display">
         <NoteDisplay />
@@ -27,7 +53,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue'
+import { computed, ref, watch, onUnmounted } from 'vue'
 import { useTunerStore } from '@/stores/tuner'
 import { TunerWebSocket } from '@/api/websocket'
 import { MicrophoneCapture } from '@/audio/microphone'
@@ -40,8 +66,58 @@ const connecting = ref(false)
 const connectionError = ref<string | null>(null)
 const isCalibrating = ref(false)
 
+type TuningPreset = 'standard' | 'drop_d' | 'open_g' | 'custom'
+
+const tuningPresets: Record<Exclude<TuningPreset, 'custom'>, string[]> = {
+  standard: ['E4', 'B3', 'G3', 'D3', 'A2', 'E2'],
+  drop_d: ['E4', 'B3', 'G3', 'D3', 'A2', 'D2'],
+  open_g: ['D4', 'B3', 'G3', 'D3', 'G2', 'D2']
+}
+const customTuningStorageKey = 'smarttuner.custom-target-notes'
+const noteOptions = [1, 2, 3, 4, 5]
+  .flatMap((octave) => ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
+    .map((pitchClass) => `${pitchClass}${octave}`))
+const selectedPreset = ref<TuningPreset>('standard')
+const customTargetNotes = ref<string[]>(loadCustomTargetNotes())
+const activeTargetNotes = computed(() => (
+  selectedPreset.value === 'custom'
+    ? customTargetNotes.value
+    : tuningPresets[selectedPreset.value]
+))
+
 let websocket: TunerWebSocket | null = null
 let microphone: MicrophoneCapture | null = null
+
+function loadCustomTargetNotes(): string[] {
+  try {
+    const savedValue = localStorage.getItem(customTuningStorageKey)
+    const parsedValue: unknown = savedValue ? JSON.parse(savedValue) : null
+    if (
+      Array.isArray(parsedValue)
+      && parsedValue.length === 6
+      && parsedValue.every((note) => typeof note === 'string' && noteOptions.includes(note))
+    ) {
+      return parsedValue
+    }
+  } catch {
+    // 忽略损坏的本地设置，安全地回退到标准调弦。
+  }
+  return [...tuningPresets.standard]
+}
+
+function persistCustomTuning(): void {
+  try {
+    localStorage.setItem(customTuningStorageKey, JSON.stringify(customTargetNotes.value))
+  } catch {
+    // 存储不可用时仍保留本次页面会话中的配置，不影响调音。
+  }
+}
+
+watch(selectedPreset, (preset) => {
+  if (preset === 'custom') {
+    persistCustomTuning()
+  }
+})
 
 // 连接WebSocket
 const connectWebSocket = async () => {
@@ -57,7 +133,11 @@ const connectWebSocket = async () => {
     const sampleRate = await microphone.start((audioFrame) => {
       websocket?.sendAudio(audioFrame)
     })
-    websocket = new TunerWebSocket(`ws://localhost:8000/ws/tuner?sample_rate=${sampleRate}`)
+    const query = new URLSearchParams({
+      sample_rate: String(sampleRate),
+      target_notes: JSON.stringify(activeTargetNotes.value)
+    })
+    websocket = new TunerWebSocket(`ws://localhost:8000/ws/tuner?${query.toString()}`)
     
     websocket.onOpen(() => {
       isConnected.value = true
@@ -67,24 +147,28 @@ const connectWebSocket = async () => {
     })
     
     websocket.onMessage((data) => {
-      if ('silence' in data && data.silence) {
+      if ('error' in data) {
+        connectionError.value = data.error
+        void disconnectWebSocket()
+        return
+      }
+      if ('silence' in data) {
         isCalibrating.value = Boolean(data.calibrating)
         tunerStore.reset()
-      } else {
-        isCalibrating.value = false
-        // TypeScript类型断言
-        const result = data as any
-        tunerStore.updateResult({
-          frequency: result.frequency,
-          note: result.note,
-          target_note: result.target_note,
-          target_frequency: result.target_frequency,
-          cents_error: result.cents_error,
-          status: result.status,
-          string_index: result.string_index,
-          midi_note: result.midi_note
-        })
+        return
       }
+
+      isCalibrating.value = false
+      tunerStore.updateResult({
+        frequency: data.frequency,
+        note: data.note,
+        target_note: data.target_note,
+        target_frequency: data.target_frequency,
+        cents_error: data.cents_error,
+        status: data.status,
+        string_index: data.string_index,
+        midi_note: data.midi_note
+      })
     })
     
     websocket.onError((error) => {
@@ -130,11 +214,6 @@ onUnmounted(() => {
   void disconnectWebSocket()
 })
 
-// 页面加载时尝试自动连接（可选）
-onMounted(() => {
-  // 可以选择自动连接或等待用户点击
-  // connectWebSocket()
-})
 </script>
 
 <style scoped>
@@ -152,6 +231,50 @@ onMounted(() => {
 
 .connection-status {
   margin: 40px 0;
+}
+
+.tuning-settings {
+  max-width: 480px;
+  margin: 0 auto 24px;
+  padding: 18px;
+  text-align: left;
+  background: rgba(44, 62, 80, 0.06);
+  border-radius: 12px;
+}
+
+.tuning-settings h2 {
+  margin: 0 0 8px;
+  font-size: 18px;
+}
+
+.tuning-settings p {
+  margin: 8px 0;
+  color: #52606d;
+}
+
+.preset-selector,
+.custom-targets label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.preset-selector select,
+.custom-targets select {
+  min-width: 130px;
+  padding: 6px 8px;
+}
+
+.custom-targets {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.active-targets {
+  color: #2c3e50;
+  font-weight: 600;
 }
 
 .error-message {

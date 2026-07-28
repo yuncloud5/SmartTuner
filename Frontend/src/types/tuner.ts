@@ -14,4 +14,8 @@ export interface SilenceResponse {
   calibrating?: boolean;
 }
 
-export type WebSocketResponse = TuningResult | SilenceResponse;
+export interface ErrorResponse {
+  error: string;
+}
+
+export type WebSocketResponse = TuningResult | SilenceResponse | ErrorResponse;

@@ -28,6 +28,7 @@ from app.realtime.buffer import AudioBuffer
 from app.realtime.silence_gate import AdaptiveSilenceGate
 from app.realtime.tuner import RealTimeTuner
 from app.music.note_converter import frequency_to_note
+from app.tuning.tuning_engine import TuningEngine
 
 logger = logging.getLogger(__name__)
 
@@ -56,10 +57,28 @@ SILENCE_NOISE_MULTIPLIER: float = 4.0
 router = APIRouter(tags=["websocket"])
 
 
+def _create_tuning_engine(target_notes: Optional[str]) -> TuningEngine:
+    """从 WebSocket 查询参数创建目标调弦配置。
+
+    ``target_notes`` 为 JSON 字符串，例如 ``[\"E4\", \"B3\", ..., \"E2\"]``。
+    未传入时保持原有的标准吉他调弦，保证旧客户端兼容。
+    """
+    if target_notes is None:
+        return TuningEngine.from_guitar_standard()
+
+    try:
+        parsed_notes = json.loads(target_notes)
+    except json.JSONDecodeError as exc:
+        raise ValueError("target_notes 必须是 JSON 音符列表") from exc
+
+    return TuningEngine.from_note_names(parsed_notes)
+
+
 @router.websocket("/ws/tuner")
 async def websocket_tuner(
     websocket: WebSocket,
     sample_rate: int = DEFAULT_SAMPLE_RATE,
+    target_notes: Optional[str] = None,
 ) -> None:
     """
     WebSocket 实时调音端点。
@@ -78,10 +97,18 @@ async def websocket_tuner(
     sample_rate : int
         音频采样率（Hz），通过查询参数传入，默认 16000。
     """
+    try:
+        tuning_engine = _create_tuning_engine(target_notes)
+    except (TypeError, ValueError) as exc:
+        await websocket.accept()
+        await websocket.send_json({"error": f"目标调弦配置无效: {exc}"})
+        await websocket.close(code=1008)
+        return
+
     await websocket.accept()
 
     # 为每个连接创建独立的调音器和缓冲区
-    tuner = RealTimeTuner(sample_rate=sample_rate)
+    tuner = RealTimeTuner(sample_rate=sample_rate, tuning_engine=tuning_engine)
     buffer = AudioBuffer(max_size=BUFFER_SIZE)
     silence_gate = AdaptiveSilenceGate(
         calibration_samples=max(1, round(sample_rate * SILENCE_CALIBRATION_SECONDS)),

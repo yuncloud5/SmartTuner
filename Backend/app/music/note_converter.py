@@ -23,6 +23,7 @@
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass
 
 
@@ -35,6 +36,17 @@ _NOTE_NAMES: list[str] = [
     "C", "C#", "D", "D#", "E", "F",
     "F#", "G", "G#", "A", "A#", "B",
 ]
+
+_NOTE_NAME_TO_INDEX: dict[str, int] = {
+    note_name: index for index, note_name in enumerate(_NOTE_NAMES)
+}
+_FLAT_TO_SHARP: dict[str, str] = {
+    "Db": "C#",
+    "Eb": "D#",
+    "Gb": "F#",
+    "Ab": "G#",
+    "Bb": "A#",
+}
 
 # 标准音 A4 的频率（Hz）
 _A4_FREQ: float = 440.0
@@ -194,6 +206,34 @@ def midi_to_note_name(midi_note: int) -> str:
     note_index = midi_note % 12
     octave = (midi_note // 12) - 1
     return f"{_NOTE_NAMES[note_index]}{octave}"
+
+
+def note_name_to_midi(note_name: str) -> int:
+    """将音名（如 ``\"E2\"``、``\"Bb3\"``）转换为 MIDI 编号。
+
+    升号与降号均可使用；返回值在内部统一采用升号记法。
+    """
+    if not isinstance(note_name, str):
+        raise TypeError(
+            f"note_name 必须为 str，当前类型: {type(note_name).__name__}"
+        )
+
+    match = re.fullmatch(r"([A-Ga-g])([#b]?)(-?\d+)", note_name.strip())
+    if match is None:
+        raise ValueError(f"无效音名: {note_name!r}，示例: E2、C#4、Bb3")
+
+    letter, accidental, octave_text = match.groups()
+    base_name = f"{letter.upper()}{accidental}"
+    canonical_name = _FLAT_TO_SHARP.get(base_name, base_name)
+    if canonical_name not in _NOTE_NAME_TO_INDEX:
+        raise ValueError(f"无效音名: {note_name!r}")
+
+    midi_note = (int(octave_text) + 1) * 12 + _NOTE_NAME_TO_INDEX[canonical_name]
+    if not (_MIDI_MIN <= midi_note <= _MIDI_MAX):
+        raise ValueError(
+            f"音名超出 MIDI 范围 (C-1 至 G9): {note_name!r}"
+        )
+    return midi_note
 
 
 def midi_to_frequency(midi_note: int) -> float:
