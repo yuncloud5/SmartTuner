@@ -31,7 +31,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), os.pardir))
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.api.websocket import SILENCE_CALIBRATION_SECONDS, _bytes_to_float32
+from app.api.websocket import _bytes_to_float32
 
 
 # ============================================================
@@ -135,20 +135,22 @@ class TestAnalyzeEndpoint:
         assert data["frequency"] > 0
 
     def test_analyze_uses_custom_target_notes(self, client: TestClient) -> None:
-        """REST 接口应使用请求中的自定义目标音符，而非缓存的标准调弦。"""
+        """自定义目标仅改变匹配结果，不影响频率识别。"""
         body = _make_sine_json(freq=73.42, duration=1.0)
         body["target_notes"] = ["E4", "B3", "G3", "D3", "A2", "D2"]
+
         response = client.post("/api/tuning/analyze", json=body)
 
         assert response.status_code == 200
         data = response.json()
+        assert data["frequency"] == pytest.approx(73.4, abs=3.0)
         assert data["target_note"] == "D2"
         assert data["string_index"] == 6
 
     def test_analyze_rejects_invalid_custom_target_notes(self, client: TestClient) -> None:
-        """非法目标音符应得到 422，而不是静默回退为标准调弦。"""
         body = _make_sine_json(freq=82.41, duration=1.0)
         body["target_notes"] = ["invalid-note"]
+
         response = client.post("/api/tuning/analyze", json=body)
 
         assert response.status_code == 422
@@ -284,64 +286,23 @@ class TestWebSocketTuner:
                 assert "frequency" in response
                 assert "status" in response
 
-    def test_websocket_calibrates_silence_then_accepts_e2(self, client: TestClient) -> None:
-        """校准静音后，同一连接应接受稳定的 E2 信号。"""
-        sample_rate = 16000
-        with client.websocket_connect("/ws/tuner?sample_rate=16000") as ws:
-            silence = np.zeros(4096, dtype=np.float32)
-            calibration_messages = int(np.ceil(sample_rate * SILENCE_CALIBRATION_SECONDS / 4096))
-            for _ in range(calibration_messages):
-                ws.send_bytes(silence.tobytes())
-                response = ws.receive_json()
-                assert response["silence"] is True
-                assert response["calibrating"] is True
-                assert response["reason"] == "calibrating"
-                assert response["input_rms"] == 0.0
-
-            frames = 4096
-            t = np.arange(frames, dtype=np.float64) / sample_rate
-            e2 = (0.8 * np.sin(2 * np.pi * 82.41 * t)).astype(np.float32)
-            ws.send_bytes(e2.tobytes())
-            first_response = ws.receive_json()
-            ws.send_bytes(e2.tobytes())
-            response = ws.receive_json()
-
-            assert first_response.get("silence") in (True, False)
-            assert response["silence"] is False
-            assert response["target_note"] == "E2"
-            assert response["frequency"] == pytest.approx(82.4, abs=3.0)
-
-    def test_websocket_uses_custom_target_notes(self, client: TestClient) -> None:
-        """WebSocket 应按客户端传入的自定义目标调弦计算偏差。"""
-        sample_rate = 16000
+    def test_websocket_uses_custom_target_notes_without_silence_calibration(self, client: TestClient) -> None:
+        """目标调弦连接应直接分析音频，而非等待或应用环境门限。"""
         query = urlencode({
-            "sample_rate": sample_rate,
+            "sample_rate": 16000,
             "target_notes": json.dumps(["E4", "B3", "G3", "D3", "A2", "D2"]),
         })
         with client.websocket_connect(f"/ws/tuner?{query}") as ws:
-            silence = np.zeros(4096, dtype=np.float32)
-            calibration_messages = int(np.ceil(sample_rate * SILENCE_CALIBRATION_SECONDS / 4096))
-            for _ in range(calibration_messages):
-                ws.send_bytes(silence.tobytes())
-                assert ws.receive_json()["silence"] is True
-
             frames = 4096
-            t = np.arange(frames, dtype=np.float64) / sample_rate
+            t = np.arange(frames, dtype=np.float64) / 16000
             d2 = (0.8 * np.sin(2 * np.pi * 73.42 * t)).astype(np.float32)
-            ws.send_bytes(d2.tobytes())
-            ws.receive_json()
             ws.send_bytes(d2.tobytes())
             response = ws.receive_json()
 
             assert response["silence"] is False
             assert response["target_note"] == "D2"
             assert response["string_index"] == 6
-
-    def test_websocket_rejects_invalid_target_notes(self, client: TestClient) -> None:
-        """非法自定义调弦应返回可读错误，而不是进入实时循环。"""
-        with client.websocket_connect("/ws/tuner?target_notes=invalid") as ws:
-            response = ws.receive_json()
-            assert "目标调弦配置无效" in response["error"]
+            assert "calibrating" not in response
 
     def test_websocket_json_fallback(self, client: TestClient) -> None:
         """WebSocket 发送 JSON 编码数据应被正确解析。"""

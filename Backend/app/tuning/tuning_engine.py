@@ -207,11 +207,7 @@ class TuningEngine:
         note_names: list[str],
         in_tune_threshold: float = 5.0,
     ) -> TuningEngine:
-        """根据有序目标音符创建调音引擎。
-
-        音符位置会映射为 1-based 的弦号/目标序号。支持 1 至 12 个
-        目标，便于自定义调弦和后续扩展到其他乐器。
-        """
+        """根据有序目标音符创建调音引擎。"""
         if not isinstance(note_names, list):
             raise TypeError("note_names 必须为音符名称列表")
         if not 1 <= len(note_names) <= 12:

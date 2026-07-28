@@ -1,4 +1,6 @@
 export interface TuningResult {
+  // 后端成功响应也显式携带 silence:false，用它与静音消息做可靠区分。
+  silence: false;
   frequency: number;
   note: string;
   target_note: string;
@@ -11,11 +13,6 @@ export interface TuningResult {
 
 export interface SilenceResponse {
   silence: true;
-  calibrating?: boolean;
-  reason?: 'calibrating' | 'below_gate' | 'no_stable_pitch';
-  input_rms?: number;
-  gate_threshold?: number;
-  pitch_diagnostic?: string | null;
 }
 
 export interface ErrorResponse {
@@ -23,3 +20,9 @@ export interface ErrorResponse {
 }
 
 export type WebSocketResponse = TuningResult | SilenceResponse | ErrorResponse;
+
+export function isSilenceResponse(
+  response: WebSocketResponse
+): response is SilenceResponse {
+  return 'silence' in response && response.silence === true;
+}

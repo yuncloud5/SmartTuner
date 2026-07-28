@@ -209,10 +209,7 @@ def midi_to_note_name(midi_note: int) -> str:
 
 
 def note_name_to_midi(note_name: str) -> int:
-    """将音名（如 ``\"E2\"``、``\"Bb3\"``）转换为 MIDI 编号。
-
-    升号与降号均可使用；返回值在内部统一采用升号记法。
-    """
+    """将音名（如 ``"E2"``、``"Bb3"``）转换为 MIDI 编号。"""
     if not isinstance(note_name, str):
         raise TypeError(
             f"note_name 必须为 str，当前类型: {type(note_name).__name__}"
@@ -230,9 +227,7 @@ def note_name_to_midi(note_name: str) -> int:
 
     midi_note = (int(octave_text) + 1) * 12 + _NOTE_NAME_TO_INDEX[canonical_name]
     if not (_MIDI_MIN <= midi_note <= _MIDI_MAX):
-        raise ValueError(
-            f"音名超出 MIDI 范围 (C-1 至 G9): {note_name!r}"
-        )
+        raise ValueError(f"音名超出 MIDI 范围 (C-1 至 G9): {note_name!r}")
     return midi_note
 
 

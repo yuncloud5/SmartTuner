@@ -25,7 +25,6 @@ import numpy as np
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from app.realtime.buffer import AudioBuffer
-from app.realtime.silence_gate import AdaptiveSilenceGate
 from app.realtime.tuner import RealTimeTuner
 from app.music.note_converter import frequency_to_note
 from app.tuning.tuning_engine import TuningEngine
@@ -45,10 +44,6 @@ ANALYSIS_WINDOW_SIZE: int = 4096
 # 缓冲区大小（采样帧数），设为窗口的 2 倍以容纳滑动数据
 BUFFER_SIZE: int = ANALYSIS_WINDOW_SIZE * 2
 
-# 每个连接先用 1 秒原始音频估计环境噪声，再按噪声底动态设定门限。
-SILENCE_CALIBRATION_SECONDS: float = 1.0
-SILENCE_NOISE_MULTIPLIER: float = 2.5
-
 
 # ============================================================
 # WebSocket Router
@@ -58,11 +53,7 @@ router = APIRouter(tags=["websocket"])
 
 
 def _create_tuning_engine(target_notes: Optional[str]) -> TuningEngine:
-    """从 WebSocket 查询参数创建目标调弦配置。
-
-    ``target_notes`` 为 JSON 字符串，例如 ``[\"E4\", \"B3\", ..., \"E2\"]``。
-    未传入时保持原有的标准吉他调弦，保证旧客户端兼容。
-    """
+    """从查询参数创建目标调弦；不参与音频门限或基频检测。"""
     if target_notes is None:
         return TuningEngine.from_guitar_standard()
 
@@ -108,12 +99,9 @@ async def websocket_tuner(
     await websocket.accept()
 
     # 为每个连接创建独立的调音器和缓冲区
+    # 目标调弦仅影响已识别频率的匹配结果，音频直接进入原始检测路径。
     tuner = RealTimeTuner(sample_rate=sample_rate, tuning_engine=tuning_engine)
     buffer = AudioBuffer(max_size=BUFFER_SIZE)
-    silence_gate = AdaptiveSilenceGate(
-        calibration_samples=max(1, round(sample_rate * SILENCE_CALIBRATION_SECONDS)),
-        noise_multiplier=SILENCE_NOISE_MULTIPLIER,
-    )
 
     logger.info(
         "WebSocket 调音连接已建立 (sample_rate=%d)", sample_rate
@@ -130,12 +118,6 @@ async def websocket_tuner(
                 await websocket.send_json({"error": "无效的音频数据"})
                 continue
 
-            input_rms = float(np.sqrt(np.mean(audio.astype(np.float64) ** 2)))
-
-            # 根据原始分帧校准/判断噪声；样本累计保证校准时长不依赖网络分帧大小。
-            is_calibrating = silence_gate.is_calibrating
-            should_analyze = silence_gate.accepts(audio)
-
             # 写入滑动窗口缓冲区
             buffer.write(audio)
 
@@ -146,32 +128,11 @@ async def websocket_tuner(
             # 取出分析窗口
             window = buffer.read_window(ANALYSIS_WINDOW_SIZE)
 
-            # 校准和噪声片段不进入归一化与 YIN，避免弱环境低频被放大成音高。
-            if not should_analyze:
-                await websocket.send_json(
-                    {
-                        "silence": True,
-                        "calibrating": is_calibrating,
-                        "reason": "calibrating" if is_calibrating else "below_gate",
-                        "input_rms": input_rms,
-                        "gate_threshold": silence_gate.threshold,
-                        "pitch_diagnostic": tuner.last_pitch_failure_reason,
-                    }
-                )
-                continue
-
             # 执行调音分析（在线程池中运行以避免阻塞事件循环）
             result = await asyncio.to_thread(tuner.process, window)
 
             if result is None:
-                await websocket.send_json(
-                    {
-                        "silence": True,
-                        "reason": "no_stable_pitch",
-                        "input_rms": input_rms,
-                        "gate_threshold": silence_gate.threshold,
-                    }
-                )
+                await websocket.send_json({"silence": True})
             else:
                 note_info = frequency_to_note(result.frequency)
                 response = {

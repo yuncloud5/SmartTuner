@@ -184,13 +184,13 @@ async def analyze_audio(request: AnalyzeRequest) -> TuningResponse:
         audio = np.array(request.audio, dtype=np.float32)
     except (ValueError, TypeError) as exc:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=f"音频数据格式无效: {exc}",
         ) from exc
 
     if audio.size == 0:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="音频数据为空",
         )
 
@@ -198,7 +198,7 @@ async def analyze_audio(request: AnalyzeRequest) -> TuningResponse:
         tuner = _get_tuner(request.sample_rate, request.target_notes)
     except (TypeError, ValueError) as exc:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=f"目标调弦配置无效: {exc}",
         ) from exc
 
@@ -206,7 +206,7 @@ async def analyze_audio(request: AnalyzeRequest) -> TuningResponse:
         result = tuner.process(audio)
     except (TypeError, ValueError) as exc:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=f"音频分析失败: {exc}",
         ) from exc
     except Exception as exc:
@@ -217,7 +217,7 @@ async def analyze_audio(request: AnalyzeRequest) -> TuningResponse:
 
     if result is None:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="未检测到有效音高（静音或信号过弱）",
         )
 

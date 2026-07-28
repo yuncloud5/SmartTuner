@@ -15,9 +15,7 @@
             <option value="custom">自定义</option>
           </select>
         </label>
-
         <p class="active-targets">当前目标（1→6）：{{ activeTargetNotes.join(' · ') }}</p>
-
         <div v-if="selectedPreset === 'custom'" class="custom-targets">
           <label v-for="(_, index) in customTargetNotes" :key="index">
             第 {{ index + 1 }} 弦{{ index === 0 ? '（高音）' : index === 5 ? '（低音）' : '' }}
@@ -27,7 +25,6 @@
           </label>
         </div>
       </section>
-
       <el-button type="primary" @click="connectWebSocket" :loading="connecting">
         {{ connecting ? '连接中...' : '开始调音' }}
       </el-button>
@@ -37,8 +34,6 @@
     <div v-else class="tuner-content">
       <el-button type="danger" @click="disconnectWebSocket">停止调音</el-button>
       <p class="active-targets">本次目标（1→6）：{{ activeTargetNotes.join(' · ') }}</p>
-      <p :class="['input-level', { waiting: !hasAudioFrames }]">{{ inputLevelText }}</p>
-      <p v-if="backendDiagnostic" class="backend-diagnostic">{{ backendDiagnostic }}</p>
       
       <div class="tuner-display">
         <NoteDisplay />
@@ -47,7 +42,7 @@
       
       <div v-if="tunerStore.isSilence" class="silence-message">
         <el-alert type="info" :closable="false">
-          {{ isCalibrating ? '正在校准环境噪声，请保持安静片刻…' : '未检测到稳定音频信号，请确保麦克风已启用并发出声音' }}
+          未检测到音频信号，请确保麦克风已启用并发出声音
         </el-alert>
       </div>
     </div>
@@ -58,6 +53,7 @@
 import { computed, ref, watch, onUnmounted } from 'vue'
 import { useTunerStore } from '@/stores/tuner'
 import { TunerWebSocket } from '@/api/websocket'
+import { isSilenceResponse } from '@/types/tuner'
 import { MicrophoneCapture } from '@/audio/microphone'
 import NoteDisplay from '@/components/NoteDisplay.vue'
 import PitchMeter from '@/components/PitchMeter.vue'
@@ -66,10 +62,6 @@ const tunerStore = useTunerStore()
 const isConnected = ref(false)
 const connecting = ref(false)
 const connectionError = ref<string | null>(null)
-const isCalibrating = ref(false)
-const hasAudioFrames = ref(false)
-const inputRms = ref(0)
-const backendDiagnostic = ref('')
 
 type TuningPreset = 'standard' | 'drop_d' | 'open_g' | 'custom'
 
@@ -89,11 +81,6 @@ const activeTargetNotes = computed(() => (
     ? customTargetNotes.value
     : tuningPresets[selectedPreset.value]
 ))
-const inputLevelText = computed(() => (
-  hasAudioFrames.value
-    ? `当前输入电平：${inputRms.value.toFixed(4)} RMS`
-    : '正在等待浏览器音频帧…'
-))
 
 let websocket: TunerWebSocket | null = null
 let microphone: MicrophoneCapture | null = null
@@ -110,7 +97,7 @@ function loadCustomTargetNotes(): string[] {
       return parsedValue
     }
   } catch {
-    // 忽略损坏的本地设置，安全地回退到标准调弦。
+    // 损坏的本地配置不影响本次调音，回退到标准调弦。
   }
   return [...tuningPresets.standard]
 }
@@ -119,14 +106,12 @@ function persistCustomTuning(): void {
   try {
     localStorage.setItem(customTuningStorageKey, JSON.stringify(customTargetNotes.value))
   } catch {
-    // 存储不可用时仍保留本次页面会话中的配置，不影响调音。
+    // 存储不可用时保留本次页面会话中的配置。
   }
 }
 
 watch(selectedPreset, (preset) => {
-  if (preset === 'custom') {
-    persistCustomTuning()
-  }
+  if (preset === 'custom') persistCustomTuning()
 })
 
 // 连接WebSocket
@@ -137,23 +122,14 @@ const connectWebSocket = async () => {
   
   connecting.value = true
   connectionError.value = null
-  hasAudioFrames.value = false
-  inputRms.value = 0
-  backendDiagnostic.value = '正在等待后端校准反馈…'
   
   try {
     microphone = new MicrophoneCapture()
     const sampleRate = await microphone.start((audioFrame) => {
-      let sumOfSquares = 0
-      for (const sample of audioFrame) {
-        sumOfSquares += sample * sample
-      }
-      inputRms.value = Math.sqrt(sumOfSquares / audioFrame.length)
-      hasAudioFrames.value = true
       websocket?.sendAudio(audioFrame)
     })
     const query = new URLSearchParams({ sample_rate: String(sampleRate) })
-    // 标准吉他保持既有协议与后端默认路径；仅非标准配置传递目标音符。
+    // 标准吉他保持原始 URL；仅非标准预设传递目标音符。
     if (selectedPreset.value !== 'standard') {
       query.set('target_notes', JSON.stringify(activeTargetNotes.value))
     }
@@ -162,32 +138,22 @@ const connectWebSocket = async () => {
     websocket.onOpen(() => {
       isConnected.value = true
       connecting.value = false
-      isCalibrating.value = true
       console.log('WebSocket connected successfully')
     })
     
     websocket.onMessage((data) => {
       if ('error' in data) {
         connectionError.value = data.error
-        backendDiagnostic.value = data.error
         void disconnectWebSocket()
         return
       }
-      if ('silence' in data) {
-        isCalibrating.value = Boolean(data.calibrating)
-        backendDiagnostic.value = formatBackendDiagnostic(
-          data.reason,
-          data.input_rms,
-          data.gate_threshold,
-          data.pitch_diagnostic
-        )
+      // 成功结果同样含有 silence:false；仅 true 才表示应清空显示。
+      if (isSilenceResponse(data)) {
         tunerStore.reset()
         return
       }
-
-      isCalibrating.value = false
-      backendDiagnostic.value = `已识别稳定音高：${data.frequency.toFixed(1)} Hz`
       tunerStore.updateResult({
+        silence: false,
         frequency: data.frequency,
         note: data.note,
         target_note: data.target_note,
@@ -233,10 +199,6 @@ const disconnectWebSocket = async () => {
   await microphone?.stop()
   microphone = null
   isConnected.value = false
-  isCalibrating.value = false
-  hasAudioFrames.value = false
-  inputRms.value = 0
-  backendDiagnostic.value = ''
   tunerStore.reset()
 }
 
@@ -244,24 +206,6 @@ const disconnectWebSocket = async () => {
 onUnmounted(() => {
   void disconnectWebSocket()
 })
-
-function formatBackendDiagnostic(
-  reason?: 'calibrating' | 'below_gate' | 'no_stable_pitch',
-  backendRms?: number,
-  threshold?: number,
-  pitchDiagnostic?: string | null
-): string {
-  const details = backendRms !== undefined && threshold !== undefined
-    ? `（后端 RMS ${backendRms.toFixed(4)}，门限 ${threshold.toFixed(4)}）`
-    : ''
-  if (reason === 'calibrating') return `正在校准环境噪声${details}`
-  if (reason === 'below_gate') return `声音低于有效门限${details}`
-  if (reason === 'no_stable_pitch') {
-    const diagnostic = pitchDiagnostic ? `：${pitchDiagnostic}` : ''
-    return `后端已收到声音，但未提取到稳定单音${diagnostic}${details}`
-  }
-  return '未检测到稳定音频信号'
-}
 
 </script>
 
@@ -324,23 +268,6 @@ function formatBackendDiagnostic(
 .active-targets {
   color: #2c3e50;
   font-weight: 600;
-}
-
-.input-level {
-  margin: 0;
-  color: #276749;
-  font-size: 14px;
-}
-
-.input-level.waiting {
-  color: #b7791f;
-}
-
-.backend-diagnostic {
-  max-width: 460px;
-  margin: 0;
-  color: #52606d;
-  font-size: 14px;
 }
 
 .error-message {

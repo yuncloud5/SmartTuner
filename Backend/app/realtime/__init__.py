@@ -9,11 +9,9 @@ SmartTuner 实时调音模块
 """
 
 from app.realtime.buffer import AudioBuffer
-from app.realtime.silence_gate import AdaptiveSilenceGate
 from app.realtime.tuner import RealTimeTuner
 
 __all__ = [
-    "AdaptiveSilenceGate",
     "AudioBuffer",
     "RealTimeTuner",
 ]

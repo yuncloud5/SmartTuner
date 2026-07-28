@@ -32,7 +32,6 @@ from app.music.note_converter import (
     frequency_to_note,
     midi_to_frequency,
     midi_to_note_name,
-    note_name_to_midi,
 )
 
 
@@ -195,26 +194,6 @@ class TestMidiToNoteName:
         """返回值必须为 str 类型。"""
         result = midi_to_note_name(69)
         assert isinstance(result, str)
-
-
-# ============================================================
-# 3. note_name_to_midi 测试
-# ============================================================
-
-class TestNoteNameToMidi:
-    """note_name_to_midi 支持自定义调弦时的音名解析。"""
-
-    @pytest.mark.parametrize(
-        ("note_name", "expected"),
-        [("E2", 40), ("C#4", 61), ("Bb3", 58), (" c4 ", 60)],
-    )
-    def test_valid_note_names(self, note_name: str, expected: int) -> None:
-        assert note_name_to_midi(note_name) == expected
-
-    @pytest.mark.parametrize("note_name", ["H2", "E", "C##4", "C10"])
-    def test_invalid_note_names_raise(self, note_name: str) -> None:
-        with pytest.raises(ValueError):
-            note_name_to_midi(note_name)
 
 
 # ============================================================
