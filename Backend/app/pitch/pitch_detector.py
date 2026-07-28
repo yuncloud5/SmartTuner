@@ -14,6 +14,8 @@
 
 from __future__ import annotations
 
+from typing import Optional
+
 import numpy as np
 import librosa
 
@@ -69,6 +71,7 @@ class PitchDetector:
         self._sample_rate = sample_rate
         self._fmin = fmin
         self._fmax = fmax
+        self._last_failure_reason: Optional[str] = None
 
     @property
     def sample_rate(self) -> int:
@@ -84,6 +87,11 @@ class PitchDetector:
     def fmax(self) -> float:
         """检测频率上限（Hz）。"""
         return self._fmax
+
+    @property
+    def last_failure_reason(self) -> Optional[str]:
+        """最近一次未返回音高时的原因，成功时为 ``None``。"""
+        return self._last_failure_reason
 
     def detect(self, audio: np.ndarray) -> float:
         """
@@ -111,6 +119,8 @@ class PitchDetector:
         ValueError
             当输入音频为空数组时抛出。
         """
+        self._last_failure_reason = None
+
         # ---------- 输入校验 ----------
         if not isinstance(audio, np.ndarray):
             raise TypeError(
@@ -139,6 +149,7 @@ class PitchDetector:
         # ---------- 静音检测 ----------
         rms = float(np.sqrt(np.mean(audio.astype(np.float64) ** 2)))
         if rms < 1e-5:
+            self._last_failure_reason = "分析窗口能量过低"
             return 0.0
 
         # ---------- YIN 基频检测 ----------
@@ -149,8 +160,10 @@ class PitchDetector:
                 fmax=self._fmax,
                 sr=self._sample_rate,
             )
-        except Exception:
-            # 算法内部异常（如音频过短等），视为无法检测
+        except Exception as exc:
+            self._last_failure_reason = (
+                f"YIN 检测异常: {type(exc).__name__}: {exc}"
+            )
             return 0.0
 
         # ---------- 结果聚合 ----------
@@ -158,6 +171,7 @@ class PitchDetector:
         valid_f0 = f0[~np.isnan(f0)]
 
         if valid_f0.size == 0:
+            self._last_failure_reason = "YIN 未返回有效基频"
             return 0.0
 
         # 使用中位数作为稳健估计，减少异常帧影响
@@ -165,6 +179,7 @@ class PitchDetector:
 
         # 中位数落在合理范围外视为无效
         if median_f0 < self._fmin or median_f0 > self._fmax:
+            self._last_failure_reason = "YIN 基频超出允许范围"
             return 0.0
 
         return round(median_f0, 1)

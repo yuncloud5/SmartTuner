@@ -15,6 +15,7 @@ export interface SilenceResponse {
   reason?: 'calibrating' | 'below_gate' | 'no_stable_pitch';
   input_rms?: number;
   gate_threshold?: number;
+  pitch_diagnostic?: string | null;
 }
 
 export interface ErrorResponse {

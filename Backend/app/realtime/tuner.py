@@ -133,6 +133,11 @@ class RealTimeTuner:
             )
         self._tuning_engine = engine
 
+    @property
+    def last_pitch_failure_reason(self) -> Optional[str]:
+        """最近一次音高检测失败原因，用于实时接口诊断。"""
+        return self._pitch_detector.last_failure_reason
+
     # ------------------------------------------------------------------
     # 核心接口
     # ------------------------------------------------------------------

@@ -155,6 +155,7 @@ async def websocket_tuner(
                         "reason": "calibrating" if is_calibrating else "below_gate",
                         "input_rms": input_rms,
                         "gate_threshold": silence_gate.threshold,
+                        "pitch_diagnostic": tuner.last_pitch_failure_reason,
                     }
                 )
                 continue

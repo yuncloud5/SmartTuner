@@ -174,7 +174,12 @@ const connectWebSocket = async () => {
       }
       if ('silence' in data) {
         isCalibrating.value = Boolean(data.calibrating)
-        backendDiagnostic.value = formatBackendDiagnostic(data.reason, data.input_rms, data.gate_threshold)
+        backendDiagnostic.value = formatBackendDiagnostic(
+          data.reason,
+          data.input_rms,
+          data.gate_threshold,
+          data.pitch_diagnostic
+        )
         tunerStore.reset()
         return
       }
@@ -242,14 +247,18 @@ onUnmounted(() => {
 function formatBackendDiagnostic(
   reason?: 'calibrating' | 'below_gate' | 'no_stable_pitch',
   backendRms?: number,
-  threshold?: number
+  threshold?: number,
+  pitchDiagnostic?: string | null
 ): string {
   const details = backendRms !== undefined && threshold !== undefined
     ? `（后端 RMS ${backendRms.toFixed(4)}，门限 ${threshold.toFixed(4)}）`
     : ''
   if (reason === 'calibrating') return `正在校准环境噪声${details}`
   if (reason === 'below_gate') return `声音低于有效门限${details}`
-  if (reason === 'no_stable_pitch') return `后端已收到声音，但未提取到稳定单音${details}`
+  if (reason === 'no_stable_pitch') {
+    const diagnostic = pitchDiagnostic ? `：${pitchDiagnostic}` : ''
+    return `后端已收到声音，但未提取到稳定单音${diagnostic}${details}`
+  }
   return '未检测到稳定音频信号'
 }
 
