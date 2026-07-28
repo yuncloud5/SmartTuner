@@ -1,0 +1,162 @@
+import { TuningResult } from '@/types/tuner'
+
+export class TunerWebSocket {
+  private ws: WebSocket | null = null
+  private url: string
+  private reconnectAttempts: number = 0
+  private maxReconnectAttempts: number = 5
+  private reconnectDelay: number = 1000
+  private shouldReconnect: boolean = false
+  private onMessageCallback: ((data: TuningResult | { silence: boolean }) => void) | null = null
+  private onErrorCallback: ((error: Event) => void) | null = null
+  private onOpenCallback: (() => void) | null = null
+  private onCloseCallback: (() => void) | null = null
+
+  constructor(url: string = 'ws://localhost:8000/ws/tuner') {
+    this.url = url
+  }
+
+  /**
+   * 建立WebSocket连接
+   */
+  connect(): Promise<void> {
+    this.shouldReconnect = true
+    return new Promise((resolve, reject) => {
+      if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+        resolve()
+        return
+      }
+
+      try {
+        this.ws = new WebSocket(this.url)
+
+        this.ws.onopen = () => {
+          this.reconnectAttempts = 0
+          console.log('WebSocket connected to tuner service')
+          if (this.onOpenCallback) {
+            this.onOpenCallback()
+          }
+          resolve()
+        }
+
+        this.ws.onmessage = (event) => {
+          try {
+            const data = JSON.parse(event.data)
+            if (this.onMessageCallback) {
+              this.onMessageCallback(data)
+            }
+          } catch (error) {
+            console.error('Failed to parse WebSocket message:', error)
+          }
+        }
+
+        this.ws.onerror = (error) => {
+          console.error('WebSocket error:', error)
+          if (this.onErrorCallback) {
+            this.onErrorCallback(error)
+          }
+          reject(error)
+        }
+
+        this.ws.onclose = () => {
+          console.log('WebSocket disconnected')
+          if (this.onCloseCallback) {
+            this.onCloseCallback()
+          }
+          if (this.shouldReconnect) {
+            this.attemptReconnect()
+          }
+        }
+      } catch (error) {
+        console.error('Failed to create WebSocket connection:', error)
+        reject(error)
+      }
+    })
+  }
+
+  /**
+   * 尝试自动重连
+   */
+  private attemptReconnect(): void {
+    if (this.reconnectAttempts < this.maxReconnectAttempts) {
+      this.reconnectAttempts++
+      console.log(`Attempting to reconnect... (${this.reconnectAttempts}/${this.maxReconnectAttempts})`)
+      
+      setTimeout(() => {
+        this.connect().catch(() => {
+          // 继续重试直到达到最大次数
+        })
+      }, this.reconnectDelay * this.reconnectAttempts)
+    } else {
+      console.error('Max reconnection attempts reached')
+    }
+  }
+
+  /**
+   * 发送音频数据到后端
+   * @param audioData Float32Array格式的PCM音频数据
+   */
+  sendAudio(audioData: Float32Array): void {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+      console.warn('WebSocket is not connected, cannot send audio data')
+      return
+    }
+
+    // 转换为二进制数据（float32 little-endian）
+    const buffer = new ArrayBuffer(audioData.length * 4)
+    const view = new DataView(buffer)
+    
+    for (let i = 0; i < audioData.length; i++) {
+      view.setFloat32(i * 4, audioData[i], true) // little-endian
+    }
+    
+    this.ws.send(buffer)
+  }
+
+  /**
+   * 关闭WebSocket连接
+   */
+  close(): void {
+    this.shouldReconnect = false
+    this.reconnectAttempts = 0
+    if (this.ws) {
+      this.ws.close()
+      this.ws = null
+    }
+  }
+
+  /**
+   * 设置消息回调
+   */
+  onMessage(callback: (data: TuningResult | { silence: boolean }) => void): void {
+    this.onMessageCallback = callback
+  }
+
+  /**
+   * 设置错误回调
+   */
+  onError(callback: (error: Event) => void): void {
+    this.onErrorCallback = callback
+  }
+
+  /**
+   * 设置连接打开回调
+   */
+  onOpen(callback: () => void): void {
+    this.onOpenCallback = callback
+  }
+
+  /**
+   * 设置连接关闭回调
+   */
+  onClose(callback: () => void): void {
+    this.onCloseCallback = callback
+  }
+
+  /**
+   * 检查连接状态
+   */
+  isConnected(): boolean {
+    return this.ws !== null && this.ws.readyState === WebSocket.OPEN
+  }
+}

@@ -1,0 +1,274 @@
+"""
+API 模块单元测试
+================
+测试 FastAPI REST 接口和 WebSocket 端点的功能正确性。
+
+运行方式（在 Backend/ 目录下）：
+    python -m pytest tests/test_api.py -v
+
+覆盖内容：
+- GET  /                  : 根路由
+- GET  /api/tuning/health : 健康检查
+- POST /api/tuning/analyze: 调音分析（有效信号 / 静音 / 异常输入）
+- WS   /ws/tuner          : WebSocket 连接与实时调音
+- _bytes_to_float32       : 字节流解析工具函数
+"""
+
+from __future__ import annotations
+
+import json
+import struct
+import sys
+import os
+
+import numpy as np
+import pytest
+
+# 确保从 Backend/ 目录可以正确导入 app 包
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), os.pardir))
+
+from fastapi.testclient import TestClient
+
+from app.main import app
+from app.api.websocket import _bytes_to_float32
+
+
+# ============================================================
+# 辅助工具
+# ============================================================
+
+def _make_sine_json(
+    freq: float = 82.41,
+    duration: float = 1.0,
+    sample_rate: int = 16000,
+    amplitude: float = 0.8,
+) -> dict:
+    """
+    生成正弦波并包装为 AnalyzeRequest JSON body。
+
+    Returns
+    -------
+    dict
+        包含 audio 和 sample_rate 的请求体字典。
+    """
+    frames = int(sample_rate * duration)
+    t = np.linspace(0, duration, frames, endpoint=False, dtype=np.float64)
+    audio = (amplitude * np.sin(2 * np.pi * freq * t)).astype(np.float32)
+    return {
+        "audio": audio.tolist(),
+        "sample_rate": sample_rate,
+    }
+
+
+# ============================================================
+# 测试客户端 fixture
+# ============================================================
+
+@pytest.fixture
+def client() -> TestClient:
+    """创建 FastAPI 测试客户端。"""
+    return TestClient(app)
+
+
+# ============================================================
+# 1. 根路由测试
+# ============================================================
+
+class TestRootEndpoint:
+    """GET / 根路由测试。"""
+
+    def test_root_returns_info(self, client: TestClient) -> None:
+        """根路由应返回服务名称和版本。"""
+        response = client.get("/")
+        assert response.status_code == 200
+        data = response.json()
+        assert data["name"] == "SmartTuner"
+        assert "version" in data
+        assert "docs" in data
+
+
+# ============================================================
+# 2. 健康检查测试
+# ============================================================
+
+class TestHealthEndpoint:
+    """GET /api/tuning/health 健康检查测试。"""
+
+    def test_health_ok(self, client: TestClient) -> None:
+        """健康检查应返回 200 和 status=ok。"""
+        response = client.get("/api/tuning/health")
+        assert response.status_code == 200
+        data = response.json()
+        assert data["status"] == "ok"
+        assert "version" in data
+
+
+# ============================================================
+# 3. 调音分析接口测试
+# ============================================================
+
+class TestAnalyzeEndpoint:
+    """POST /api/tuning/analyze 调音分析测试。"""
+
+    def test_analyze_e2(self, client: TestClient) -> None:
+        """82.41Hz (E2) 正弦波应返回有效调音结果。"""
+        body = _make_sine_json(freq=82.41, duration=1.0)
+        response = client.post("/api/tuning/analyze", json=body)
+
+        assert response.status_code == 200
+        data = response.json()
+        assert "frequency" in data
+        assert "note" in data
+        assert "cents_error" in data
+        assert "status" in data
+        assert data["status"] in ("in_tune", "sharp", "flat")
+        assert data["target_note"] == "E2"
+
+    def test_analyze_a4(self, client: TestClient) -> None:
+        """440Hz (A4) 正弦波应返回有效结果。"""
+        body = _make_sine_json(freq=440.0, duration=1.0)
+        response = client.post("/api/tuning/analyze", json=body)
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["frequency"] > 0
+
+    def test_analyze_silence_returns_422(self, client: TestClient) -> None:
+        """静音输入应返回 422。"""
+        body = {
+            "audio": [0.0] * 16000,
+            "sample_rate": 16000,
+        }
+        response = client.post("/api/tuning/analyze", json=body)
+        assert response.status_code == 422
+
+    def test_analyze_empty_audio_returns_422(self, client: TestClient) -> None:
+        """空音频列表应返回 422。"""
+        body = {
+            "audio": [],
+            "sample_rate": 16000,
+        }
+        response = client.post("/api/tuning/analyze", json=body)
+        # Pydantic min_length=1 校验会拦截
+        assert response.status_code == 422
+
+    def test_analyze_missing_audio_returns_422(self, client: TestClient) -> None:
+        """缺少 audio 字段应返回 422。"""
+        body = {"sample_rate": 16000}
+        response = client.post("/api/tuning/analyze", json=body)
+        assert response.status_code == 422
+
+    def test_analyze_invalid_sample_rate_returns_422(self, client: TestClient) -> None:
+        """sample_rate <= 0 应返回 422。"""
+        body = {
+            "audio": [0.1] * 1000,
+            "sample_rate": 0,
+        }
+        response = client.post("/api/tuning/analyze", json=body)
+        assert response.status_code == 422
+
+    def test_analyze_response_fields(self, client: TestClient) -> None:
+        """响应应包含所有预期字段。"""
+        body = _make_sine_json(freq=329.63, duration=1.0)
+        response = client.post("/api/tuning/analyze", json=body)
+
+        assert response.status_code == 200
+        data = response.json()
+
+        required_fields = [
+            "frequency", "note", "target_note", "target_frequency",
+            "cents_error", "status", "string_index", "midi_note",
+        ]
+        for field in required_fields:
+            assert field in data, f"响应缺少字段: {field}"
+
+
+# ============================================================
+# 4. _bytes_to_float32 工具函数测试
+# ============================================================
+
+class TestBytesToFloat32:
+    """_bytes_to_float32 字节流解析测试。"""
+
+    def test_float32_binary(self) -> None:
+        """原生 float32 little-endian 二进制解析。"""
+        values = [0.5, -0.3, 1.0, 0.0]
+        data = struct.pack(f"<{len(values)}f", *values)
+        result = _bytes_to_float32(data)
+
+        assert result is not None
+        assert len(result) == 4
+        np.testing.assert_array_almost_equal(result, values, decimal=5)
+
+    def test_json_fallback(self) -> None:
+        """JSON 编码的 float 列表解析。"""
+        values = [0.1, 0.2, 0.3]
+        data = json.dumps(values).encode("utf-8")
+        result = _bytes_to_float32(data)
+
+        assert result is not None
+        assert len(result) == 3
+        np.testing.assert_array_almost_equal(result, values, decimal=5)
+
+    def test_empty_bytes_returns_none(self) -> None:
+        """空字节应返回 None。"""
+        assert _bytes_to_float32(b"") is None
+
+    def test_invalid_bytes_returns_none(self) -> None:
+        """无法解析的字节应返回 None。"""
+        # 1 字节无法解析为 float32
+        assert _bytes_to_float32(b"\xff") is None
+
+    def test_output_dtype(self) -> None:
+        """输出必须为 float32。"""
+        data = struct.pack("<2f", 1.0, 2.0)
+        result = _bytes_to_float32(data)
+        assert result is not None
+        assert result.dtype == np.float32
+
+
+# ============================================================
+# 5. WebSocket 测试
+# ============================================================
+
+class TestWebSocketTuner:
+    """WS /ws/tuner WebSocket 调音端点测试。"""
+
+    def test_websocket_silence(self, client: TestClient) -> None:
+        """WebSocket 发送静音数据应收到 silence 响应。"""
+        with client.websocket_connect("/ws/tuner") as ws:
+            # 发送静音 PCM 数据（float32 little-endian）
+            silence = np.zeros(4096, dtype=np.float32)
+            ws.send_bytes(silence.tobytes())
+
+            response = ws.receive_json()
+            assert response.get("silence") is True
+
+    def test_websocket_valid_signal(self, client: TestClient) -> None:
+        """WebSocket 发送有效信号应收到调音结果。"""
+        with client.websocket_connect("/ws/tuner") as ws:
+            # 生成 82.41Hz (E2) 正弦波
+            sample_rate = 16000
+            freq = 82.41
+            frames = 4096
+            t = np.linspace(0, frames / sample_rate, frames, dtype=np.float64)
+            audio = (0.8 * np.sin(2 * np.pi * freq * t)).astype(np.float32)
+
+            ws.send_bytes(audio.tobytes())
+
+            response = ws.receive_json()
+            assert "silence" in response
+            # 可能是 silence（数据不足以做有效检测）或有效结果
+            if not response["silence"]:
+                assert "frequency" in response
+                assert "status" in response
+
+    def test_websocket_json_fallback(self, client: TestClient) -> None:
+        """WebSocket 发送 JSON 编码数据应被正确解析。"""
+        with client.websocket_connect("/ws/tuner") as ws:
+            # 发送 JSON 格式的静音数据
+            data = json.dumps([0.0] * 4096).encode("utf-8")
+            ws.send_bytes(data)
+
+            response = ws.receive_json()
+            assert response.get("silence") is True

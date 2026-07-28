@@ -1,0 +1,53 @@
+# Editor and operating-system files
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Python build, test, and virtual-environment artifacts
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+.venv/
+venv/
+env/
+
+# Node.js dependencies, caches, and generated frontend bundles
+Frontend/node_modules/
+Frontend/dist/
+Frontend/.vite/
+.npm-cache/
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Local environment, credentials, certificates, and private settings
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.cer
+.npmrc
+.pypirc
+.netrc
+secrets/
+credentials/
+
+# Runtime and locally captured audio data
+*.log
+*.sqlite
+*.db
+*.wav
+*.mp3
+*.flac
+*.m4a
+*.ogg

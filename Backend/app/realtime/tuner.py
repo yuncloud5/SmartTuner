@@ -1,0 +1,244 @@
+"""
+实时调音控制器模块
+==================
+将已有音频算法模块编排为端到端的实时调音处理流水线。
+
+核心职责：
+- 组合 preprocess → PitchDetector → note_converter → TuningEngine
+- 对输入 PCM 音频执行完整的调音分析流程
+- 静音时返回 None，有效音高时返回 TuningResult
+
+职责边界：
+- 仅负责模块编排，不重复实现任何算法
+- 不包含音频采集、缓冲区管理或 API 接口逻辑
+
+依赖：
+- app.audio.preprocess
+- app.pitch.pitch_detector
+- app.music.note_converter
+- app.tuning.tuning_engine
+"""
+
+from __future__ import annotations
+
+from typing import Optional
+
+import numpy as np
+
+from app.audio.preprocess import preprocess
+from app.music.note_converter import NoteInfo, frequency_to_note
+from app.pitch.pitch_detector import PitchDetector
+from app.tuning.tuning_engine import TuningEngine, TuningResult
+
+
+class RealTimeTuner:
+    """
+    实时调音控制器。
+
+    将预处理、音高检测、音符转换和调音分析四个已有模块串联为
+    一条完整的处理流水线，对外暴露统一的 ``process()`` 接口。
+
+    Parameters
+    ----------
+    sample_rate : int
+        音频采样率（Hz），默认 16000。
+        必须与输入音频的实际采样率一致。
+    tuning_engine : TuningEngine or None
+        调音分析引擎实例。为 None 时使用吉他标准调弦（EADGBE）。
+    fmin : float
+        音高检测频率下限（Hz），默认 50.0。
+    fmax : float
+        音高检测频率上限（Hz），默认 1000.0。
+    apply_dc_removal : bool
+        是否执行直流偏移去除，默认 True。
+    apply_normalization : bool
+        是否执行峰值归一化，默认 True。
+
+    Raises
+    ------
+    ValueError
+        当 ``sample_rate`` <= 0 时抛出。
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> tuner = RealTimeTuner(sample_rate=16000)
+    >>> # 生成 440Hz 正弦波
+    >>> t = np.linspace(0, 1, 16000, dtype=np.float32)
+    >>> audio = np.sin(2 * np.pi * 440 * t)
+    >>> result = tuner.process(audio)
+    >>> result is not None
+    True
+    >>> result.target_note
+    'A4'
+    """
+
+    def __init__(
+        self,
+        sample_rate: int = 16000,
+        tuning_engine: Optional[TuningEngine] = None,
+        fmin: float = 50.0,
+        fmax: float = 1000.0,
+        apply_dc_removal: bool = True,
+        apply_normalization: bool = True,
+        silence_threshold: float = 1e-3,
+    ) -> None:
+        if sample_rate <= 0:
+            raise ValueError(
+                f"sample_rate 必须为正整数，当前值: {sample_rate}"
+            )
+        if silence_threshold < 0:
+            raise ValueError(
+                f"silence_threshold 不能小于 0，当前值: {silence_threshold}"
+            )
+
+        self._sample_rate: int = sample_rate
+        self._apply_dc_removal: bool = apply_dc_removal
+        self._apply_normalization: bool = apply_normalization
+        self._silence_threshold: float = silence_threshold
+
+        # 组合已有模块（不重复实现算法）
+        self._pitch_detector: PitchDetector = PitchDetector(
+            sample_rate=sample_rate,
+            fmin=fmin,
+            fmax=fmax,
+        )
+        self._tuning_engine: TuningEngine = (
+            tuning_engine
+            if tuning_engine is not None
+            else TuningEngine.from_guitar_standard()
+        )
+
+    # ------------------------------------------------------------------
+    # 属性
+    # ------------------------------------------------------------------
+
+    @property
+    def sample_rate(self) -> int:
+        """当前采样率（Hz）。"""
+        return self._sample_rate
+
+    @property
+    def tuning_engine(self) -> TuningEngine:
+        """当前调音分析引擎。"""
+        return self._tuning_engine
+
+    @tuning_engine.setter
+    def tuning_engine(self, engine: TuningEngine) -> None:
+        """动态替换调音分析引擎。"""
+        if not isinstance(engine, TuningEngine):
+            raise TypeError(
+                f"engine 必须为 TuningEngine 实例，"
+                f"当前类型: {type(engine).__name__}"
+            )
+        self._tuning_engine = engine
+
+    # ------------------------------------------------------------------
+    # 核心接口
+    # ------------------------------------------------------------------
+
+    def process(self, audio: np.ndarray) -> Optional[TuningResult]:
+        """
+        对输入 PCM 音频执行完整的调音分析流水线。
+
+        处理流程：
+        1. 预处理（DC Removal → Normalization）
+        2. 基频检测（PitchDetector，基于 YIN 算法）
+        3. 静音判断：f0 == 0.0 时返回 None
+        4. 调音分析（TuningEngine.analyze）
+        5. 返回 TuningResult
+
+        Parameters
+        ----------
+        audio : np.ndarray
+            原始 PCM 音频数据，dtype=float32。
+            shape 为 [frames]（一维）或 [frames, channels]（二维）。
+
+        Returns
+        -------
+        TuningResult or None
+            调音分析结果。当检测到静音（f0 == 0.0）时返回 None。
+
+        Raises
+        ------
+        TypeError
+            当输入不是 numpy.ndarray 时抛出。
+        ValueError
+            当输入音频为空数组时抛出。
+        """
+        # ---------- 输入校验 ----------
+        if not isinstance(audio, np.ndarray):
+            raise TypeError(
+                f"audio 必须为 numpy.ndarray，当前类型: {type(audio).__name__}"
+            )
+        if audio.size == 0:
+            raise ValueError("audio 不能为空数组")
+
+        # 必须在峰值归一化前判断静音，否则微弱环境噪声会被放大成满幅信号。
+        raw_rms = float(np.sqrt(np.mean(audio.astype(np.float64) ** 2)))
+        if raw_rms < self._silence_threshold:
+            return None
+
+        # ---------- Step 1: 预处理 ----------
+        processed = preprocess(
+            audio,
+            apply_dc_removal=self._apply_dc_removal,
+            apply_normalization=self._apply_normalization,
+        )
+
+        # ---------- Step 2: 基频检测 ----------
+        frequency: float = self._pitch_detector.detect(processed)
+
+        # ---------- Step 3: 静音判断 ----------
+        if frequency == 0.0:
+            return None
+
+        # ---------- Step 4: 调音分析 ----------
+        result: TuningResult = self._tuning_engine.analyze(frequency)
+
+        return result
+
+    def get_note_info(self, audio: np.ndarray) -> Optional[NoteInfo]:
+        """
+        对输入音频进行音高检测并返回最近音符信息（不依赖调弦配置）。
+
+        适用于通用音符识别场景（如钢琴），不受目标弦配置约束。
+
+        Parameters
+        ----------
+        audio : np.ndarray
+            原始 PCM 音频数据，dtype=float32。
+
+        Returns
+        -------
+        NoteInfo or None
+            最近音符信息。静音时返回 None。
+        """
+        if not isinstance(audio, np.ndarray):
+            raise TypeError(
+                f"audio 必须为 numpy.ndarray，当前类型: {type(audio).__name__}"
+            )
+        if audio.size == 0:
+            raise ValueError("audio 不能为空数组")
+
+        raw_rms = float(np.sqrt(np.mean(audio.astype(np.float64) ** 2)))
+        if raw_rms < self._silence_threshold:
+            return None
+
+        processed = preprocess(
+            audio,
+            apply_dc_removal=self._apply_dc_removal,
+            apply_normalization=self._apply_normalization,
+        )
+
+        frequency = self._pitch_detector.detect(processed)
+        if frequency == 0.0:
+            return None
+
+        return frequency_to_note(frequency)
+
+    def __repr__(self) -> str:
+        return (
+            f"RealTimeTuner(sample_rate={self._sample_rate}, "
+            f"tuning_engine={self._tuning_engine!r})"
+        )
