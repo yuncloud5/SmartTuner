@@ -293,7 +293,10 @@ class TestWebSocketTuner:
             for _ in range(calibration_messages):
                 ws.send_bytes(silence.tobytes())
                 response = ws.receive_json()
-                assert response == {"silence": True, "calibrating": True}
+                assert response["silence"] is True
+                assert response["calibrating"] is True
+                assert response["reason"] == "calibrating"
+                assert response["input_rms"] == 0.0
 
             frames = 4096
             t = np.arange(frames, dtype=np.float64) / sample_rate

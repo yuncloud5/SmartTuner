@@ -130,6 +130,8 @@ async def websocket_tuner(
                 await websocket.send_json({"error": "无效的音频数据"})
                 continue
 
+            input_rms = float(np.sqrt(np.mean(audio.astype(np.float64) ** 2)))
+
             # 根据原始分帧校准/判断噪声；样本累计保证校准时长不依赖网络分帧大小。
             is_calibrating = silence_gate.is_calibrating
             should_analyze = silence_gate.accepts(audio)
@@ -147,7 +149,13 @@ async def websocket_tuner(
             # 校准和噪声片段不进入归一化与 YIN，避免弱环境低频被放大成音高。
             if not should_analyze:
                 await websocket.send_json(
-                    {"silence": True, "calibrating": is_calibrating}
+                    {
+                        "silence": True,
+                        "calibrating": is_calibrating,
+                        "reason": "calibrating" if is_calibrating else "below_gate",
+                        "input_rms": input_rms,
+                        "gate_threshold": silence_gate.threshold,
+                    }
                 )
                 continue
 
@@ -155,7 +163,14 @@ async def websocket_tuner(
             result = await asyncio.to_thread(tuner.process, window)
 
             if result is None:
-                await websocket.send_json({"silence": True})
+                await websocket.send_json(
+                    {
+                        "silence": True,
+                        "reason": "no_stable_pitch",
+                        "input_rms": input_rms,
+                        "gate_threshold": silence_gate.threshold,
+                    }
+                )
             else:
                 note_info = frequency_to_note(result.frequency)
                 response = {

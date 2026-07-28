@@ -38,6 +38,7 @@
       <el-button type="danger" @click="disconnectWebSocket">停止调音</el-button>
       <p class="active-targets">本次目标（1→6）：{{ activeTargetNotes.join(' · ') }}</p>
       <p :class="['input-level', { waiting: !hasAudioFrames }]">{{ inputLevelText }}</p>
+      <p v-if="backendDiagnostic" class="backend-diagnostic">{{ backendDiagnostic }}</p>
       
       <div class="tuner-display">
         <NoteDisplay />
@@ -68,6 +69,7 @@ const connectionError = ref<string | null>(null)
 const isCalibrating = ref(false)
 const hasAudioFrames = ref(false)
 const inputRms = ref(0)
+const backendDiagnostic = ref('')
 
 type TuningPreset = 'standard' | 'drop_d' | 'open_g' | 'custom'
 
@@ -137,6 +139,7 @@ const connectWebSocket = async () => {
   connectionError.value = null
   hasAudioFrames.value = false
   inputRms.value = 0
+  backendDiagnostic.value = '正在等待后端校准反馈…'
   
   try {
     microphone = new MicrophoneCapture()
@@ -165,16 +168,19 @@ const connectWebSocket = async () => {
     websocket.onMessage((data) => {
       if ('error' in data) {
         connectionError.value = data.error
+        backendDiagnostic.value = data.error
         void disconnectWebSocket()
         return
       }
       if ('silence' in data) {
         isCalibrating.value = Boolean(data.calibrating)
+        backendDiagnostic.value = formatBackendDiagnostic(data.reason, data.input_rms, data.gate_threshold)
         tunerStore.reset()
         return
       }
 
       isCalibrating.value = false
+      backendDiagnostic.value = `已识别稳定音高：${data.frequency.toFixed(1)} Hz`
       tunerStore.updateResult({
         frequency: data.frequency,
         note: data.note,
@@ -224,6 +230,7 @@ const disconnectWebSocket = async () => {
   isCalibrating.value = false
   hasAudioFrames.value = false
   inputRms.value = 0
+  backendDiagnostic.value = ''
   tunerStore.reset()
 }
 
@@ -231,6 +238,20 @@ const disconnectWebSocket = async () => {
 onUnmounted(() => {
   void disconnectWebSocket()
 })
+
+function formatBackendDiagnostic(
+  reason?: 'calibrating' | 'below_gate' | 'no_stable_pitch',
+  backendRms?: number,
+  threshold?: number
+): string {
+  const details = backendRms !== undefined && threshold !== undefined
+    ? `（后端 RMS ${backendRms.toFixed(4)}，门限 ${threshold.toFixed(4)}）`
+    : ''
+  if (reason === 'calibrating') return `正在校准环境噪声${details}`
+  if (reason === 'below_gate') return `声音低于有效门限${details}`
+  if (reason === 'no_stable_pitch') return `后端已收到声音，但未提取到稳定单音${details}`
+  return '未检测到稳定音频信号'
+}
 
 </script>
 
@@ -303,6 +324,13 @@ onUnmounted(() => {
 
 .input-level.waiting {
   color: #b7791f;
+}
+
+.backend-diagnostic {
+  max-width: 460px;
+  margin: 0;
+  color: #52606d;
+  font-size: 14px;
 }
 
 .error-message {

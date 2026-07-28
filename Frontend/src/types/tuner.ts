@@ -12,6 +12,9 @@ export interface TuningResult {
 export interface SilenceResponse {
   silence: true;
   calibrating?: boolean;
+  reason?: 'calibrating' | 'below_gate' | 'no_stable_pitch';
+  input_rms?: number;
+  gate_threshold?: number;
 }
 
 export interface ErrorResponse {
