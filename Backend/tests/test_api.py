@@ -334,3 +334,37 @@ class TestWebSocketTuner:
 
             response = ws.receive_json()
             assert response.get("silence") is True
+
+
+class TestPianoApi:
+    """Piano A0-C8 endpoint tests."""
+
+    def test_analyze_a4(self, client: TestClient) -> None:
+        samples = 8192
+        t = np.arange(samples, dtype=np.float64) / 16000
+        audio = (0.8 * np.sin(2 * np.pi * 440.0 * t)).tolist()
+
+        response = client.post("/api/piano/analyze", json={"audio": audio, "sample_rate": 16000})
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["note"] == "A4"
+        assert data["midi_note"] == 69
+
+    def test_websocket_becomes_stable_for_repeated_a4(self, client: TestClient) -> None:
+        samples = 6144
+        t = np.arange(samples, dtype=np.float64) / 16000
+        audio = (0.8 * np.sin(2 * np.pi * 440.0 * t)).astype(np.float32)
+
+        with client.websocket_connect("/ws/piano?sample_rate=16000") as ws:
+            ws.send_bytes(audio[:4096].tobytes())
+            first = ws.receive_json()
+            ws.send_bytes(audio[4096:5120].tobytes())
+            second = ws.receive_json()
+            ws.send_bytes(audio[5120:].tobytes())
+            third = ws.receive_json()
+
+        assert first["signal_state"] == "unstable"
+        assert second["signal_state"] == "unstable"
+        assert third["signal_state"] == "stable"
+        assert third["note"] == "A4"

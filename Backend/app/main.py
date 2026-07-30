@@ -21,6 +21,8 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes import router as rest_router
 from app.api.websocket import router as ws_router
+from app.api.piano import router as piano_router
+from app.api.piano_websocket import router as piano_ws_router
 
 # ============================================================
 # 日志配置
@@ -56,6 +58,8 @@ app.add_middleware(
 # 注册路由
 app.include_router(rest_router)
 app.include_router(ws_router)
+app.include_router(piano_router)
+app.include_router(piano_ws_router)
 
 
 @app.get("/", tags=["root"])
