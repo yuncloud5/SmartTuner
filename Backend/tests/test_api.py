@@ -304,6 +304,27 @@ class TestWebSocketTuner:
             assert response["string_index"] == 6
             assert "calibrating" not in response
 
+    def test_websocket_marks_consistent_signal_stable_after_three_hops(self, client: TestClient) -> None:
+        """连续的同音高窗口应从 unstable 过渡为 stable。"""
+        sample_rate = 16000
+        frames = 6144
+        t = np.arange(frames, dtype=np.float64) / sample_rate
+        audio = (0.8 * np.sin(2 * np.pi * 82.41 * t)).astype(np.float32)
+
+        with client.websocket_connect("/ws/tuner?sample_rate=16000") as ws:
+            ws.send_bytes(audio[:4096].tobytes())
+            first = ws.receive_json()
+            ws.send_bytes(audio[4096:5120].tobytes())
+            second = ws.receive_json()
+            ws.send_bytes(audio[5120:].tobytes())
+            third = ws.receive_json()
+
+        assert first["signal_state"] == "unstable"
+        assert second["signal_state"] == "unstable"
+        assert third["signal_state"] == "stable"
+        assert third["sample_count"] == 3
+        assert third["target_note"] == "E2"
+
     def test_websocket_json_fallback(self, client: TestClient) -> None:
         """WebSocket 发送 JSON 编码数据应被正确解析。"""
         with client.websocket_connect("/ws/tuner") as ws:

@@ -26,6 +26,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from app.realtime.buffer import AudioBuffer
 from app.realtime.tuner import RealTimeTuner
+from app.realtime.stabilizer import ResultStabilizer, StabilizationOutcome
 from app.music.note_converter import frequency_to_note
 from app.tuning.tuning_engine import TuningEngine
 
@@ -40,6 +41,10 @@ DEFAULT_SAMPLE_RATE: int = 16000
 
 # 分析窗口大小（采样帧数）
 ANALYSIS_WINDOW_SIZE: int = 4096
+
+# 每次分析窗口向前移动的采样数。固定 hop 让稳定层的采样节奏不受
+# 浏览器 ScriptProcessor 分包大小影响。
+ANALYSIS_HOP_SIZE: int = 1024
 
 # 缓冲区大小（采样帧数），设为窗口的 2 倍以容纳滑动数据
 BUFFER_SIZE: int = ANALYSIS_WINDOW_SIZE * 2
@@ -102,6 +107,8 @@ async def websocket_tuner(
     # 目标调弦仅影响已识别频率的匹配结果，音频直接进入原始检测路径。
     tuner = RealTimeTuner(sample_rate=sample_rate, tuning_engine=tuning_engine)
     buffer = AudioBuffer(max_size=BUFFER_SIZE)
+    stabilizer = ResultStabilizer()
+    samples_since_analysis = 0
 
     logger.info(
         "WebSocket 调音连接已建立 (sample_rate=%d)", sample_rate
@@ -120,10 +127,17 @@ async def websocket_tuner(
 
             # 写入滑动窗口缓冲区
             buffer.write(audio)
+            samples_since_analysis += audio.size
 
             # 数据不足分析窗口时跳过
-            if not buffer.filled and buffer.available < ANALYSIS_WINDOW_SIZE:
+            if buffer.available < ANALYSIS_WINDOW_SIZE:
                 continue
+
+            # 缓冲区填满后，按固定 hop 做重叠窗口分析。单个较大的音频
+            # 分包最多触发一次分析；余量会保留到下个分包。
+            if samples_since_analysis < ANALYSIS_HOP_SIZE:
+                continue
+            samples_since_analysis %= ANALYSIS_HOP_SIZE
 
             # 取出分析窗口
             window = buffer.read_window(ANALYSIS_WINDOW_SIZE)
@@ -131,22 +145,8 @@ async def websocket_tuner(
             # 执行调音分析（在线程池中运行以避免阻塞事件循环）
             result = await asyncio.to_thread(tuner.process, window)
 
-            if result is None:
-                await websocket.send_json({"silence": True})
-            else:
-                note_info = frequency_to_note(result.frequency)
-                response = {
-                    "silence": False,
-                    "frequency": result.frequency,
-                    "note": note_info.note_name,
-                    "target_note": result.target_note,
-                    "target_frequency": result.target_frequency,
-                    "cents_error": result.cents_error,
-                    "status": result.status.value,
-                    "string_index": result.string_index,
-                    "midi_note": note_info.midi_note,
-                }
-                await websocket.send_json(response)
+            outcome = stabilizer.push(result)
+            await websocket.send_json(_outcome_to_response(outcome))
 
     except WebSocketDisconnect:
         logger.info("WebSocket 调音连接已断开（客户端主动关闭）")
@@ -202,3 +202,29 @@ def _bytes_to_float32(data: bytes) -> Optional[np.ndarray]:
         return np.array(samples, dtype=np.float32)
     except struct.error:
         return None
+
+
+def _outcome_to_response(outcome: StabilizationOutcome) -> dict[str, object]:
+    """Encode a stabilizer outcome without leaking its internal state model."""
+    if outcome.result is None:
+        return {
+            "silence": True,
+            "signal_state": outcome.signal_state.value,
+            "clear_display": outcome.clear_display,
+        }
+
+    note_info = frequency_to_note(outcome.result.frequency)
+    return {
+        "silence": False,
+        "signal_state": outcome.signal_state.value,
+        "stability": outcome.stability,
+        "sample_count": outcome.sample_count,
+        "frequency": outcome.result.frequency,
+        "note": note_info.note_name,
+        "target_note": outcome.result.target_note,
+        "target_frequency": outcome.result.target_frequency,
+        "cents_error": outcome.result.cents_error,
+        "status": outcome.result.status.value,
+        "string_index": outcome.result.string_index,
+        "midi_note": note_info.midi_note,
+    }

@@ -45,6 +45,16 @@
           未检测到音频信号，请确保麦克风已启用并发出声音
         </el-alert>
       </div>
+      <div v-else-if="tunerStore.signalState === 'unstable'" class="silence-message">
+        <el-alert type="warning" :closable="false">
+          音高仍在波动，请持续、平稳地拨响同一根弦
+        </el-alert>
+      </div>
+      <div v-else-if="tunerStore.signalState === 'silence'" class="silence-message">
+        <el-alert type="info" :closable="false">
+          信号暂时中断，正在保留最近一次稳定读数
+        </el-alert>
+      </div>
     </div>
   </div>
 </template>
@@ -147,22 +157,16 @@ const connectWebSocket = async () => {
         void disconnectWebSocket()
         return
       }
-      // 成功结果同样含有 silence:false；仅 true 才表示应清空显示。
+      // 成功结果同样含有 silence:false；静音消息是否清屏由后端防抖结果决定。
       if (isSilenceResponse(data)) {
-        tunerStore.reset()
+        tunerStore.handleSilence(data.clear_display)
         return
       }
-      tunerStore.updateResult({
-        silence: false,
-        frequency: data.frequency,
-        note: data.note,
-        target_note: data.target_note,
-        target_frequency: data.target_frequency,
-        cents_error: data.cents_error,
-        status: data.status,
-        string_index: data.string_index,
-        midi_note: data.midi_note
-      })
+      if (data.signal_state === 'unstable') {
+        tunerStore.markUnstable(data)
+        return
+      }
+      tunerStore.updateResult(data)
     })
     
     websocket.onError((error) => {

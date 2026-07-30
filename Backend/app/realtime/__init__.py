@@ -10,8 +10,12 @@ SmartTuner 实时调音模块
 
 from app.realtime.buffer import AudioBuffer
 from app.realtime.tuner import RealTimeTuner
+from app.realtime.stabilizer import ResultStabilizer, SignalState, StabilizationOutcome
 
 __all__ = [
     "AudioBuffer",
     "RealTimeTuner",
+    "ResultStabilizer",
+    "SignalState",
+    "StabilizationOutcome",
 ]

@@ -1,6 +1,11 @@
+export type SignalState = 'stable' | 'unstable' | 'silence'
+
 export interface TuningResult {
   // 后端成功响应也显式携带 silence:false，用它与静音消息做可靠区分。
   silence: false;
+  signal_state: 'stable' | 'unstable';
+  stability: number;
+  sample_count: number;
   frequency: number;
   note: string;
   target_note: string;
@@ -13,6 +18,9 @@ export interface TuningResult {
 
 export interface SilenceResponse {
   silence: true;
+  signal_state: 'silence';
+  // 短暂静音不会立即清除上一次稳定读数，避免拨弦间隙造成界面闪烁。
+  clear_display: boolean;
 }
 
 export interface ErrorResponse {

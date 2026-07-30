@@ -79,6 +79,9 @@ const needleColor = computed(() => {
   if (tunerStore.isSilence) {
     return '#999'
   }
+  if (tunerStore.signalState !== 'stable') {
+    return '#FF9800'
+  }
   const absCents = Math.abs(tunerStore.cents_error)
   if (absCents <= 5) {
     return '#4CAF50' // 绿色 - 准确
@@ -93,6 +96,12 @@ const needleColor = computed(() => {
 const statusText = computed(() => {
   if (tunerStore.isSilence) {
     return '静音'
+  }
+  if (tunerStore.signalState === 'unstable') {
+    return '音高波动'
+  }
+  if (tunerStore.signalState === 'silence') {
+    return '信号暂失'
   }
   switch (tunerStore.status) {
     case 'in_tune':
@@ -110,6 +119,9 @@ const statusText = computed(() => {
 const statusClass = computed(() => {
   if (tunerStore.isSilence) {
     return 'silent'
+  }
+  if (tunerStore.signalState !== 'stable') {
+    return 'unstable'
   }
   switch (tunerStore.status) {
     case 'in_tune':
@@ -241,5 +253,10 @@ const statusClass = computed(() => {
 .status-text.silent {
   color: #999;
   background: rgba(153, 153, 153, 0.1);
+}
+
+.status-text.unstable {
+  color: #B7791F;
+  background: rgba(237, 137, 54, 0.12);
 }
 </style>
