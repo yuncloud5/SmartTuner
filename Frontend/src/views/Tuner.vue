@@ -128,7 +128,8 @@ watch(selectedPreset, (preset) => {
 
 // 连接WebSocket
 const connectWebSocket = async () => {
-  if (websocket && websocket.isConnected()) {
+  // 麦克风授权期间 websocket 尚未创建，仍需阻止重复点击开启第二个会话。
+  if (connecting.value || isConnected.value || (websocket && websocket.isConnected())) {
     return
   }
   
@@ -174,8 +175,7 @@ const connectWebSocket = async () => {
     websocket.onError((error) => {
       console.error('WebSocket error:', error)
       connectionError.value = '连接失败，请检查后端服务是否运行'
-      isConnected.value = false
-      connecting.value = false
+      void disconnectWebSocket()
     })
     
     websocket.onClose(() => {
@@ -191,20 +191,25 @@ const connectWebSocket = async () => {
       : '连接失败，请检查麦克风权限、网络和后端服务'
     isConnected.value = false
     connecting.value = false
-    await microphone?.stop()
-    microphone = null
+    await releaseResources()
   }
+}
+
+async function releaseResources(): Promise<void> {
+  // 先摘除引用，确保错误回调与 connect() rejection 并发清理时仍只释放一次。
+  const currentWebSocket = websocket
+  const currentMicrophone = microphone
+  websocket = null
+  microphone = null
+  currentWebSocket?.close()
+  await currentMicrophone?.stop()
 }
 
 // 断开WebSocket连接
 const disconnectWebSocket = async () => {
-  if (websocket) {
-    websocket.close()
-    websocket = null
-  }
-  await microphone?.stop()
-  microphone = null
+  await releaseResources()
   isConnected.value = false
+  connecting.value = false
   tunerStore.reset()
 }
 

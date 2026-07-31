@@ -8,6 +8,7 @@
     <p v-if="error" class="error">{{ error }}</p>
     <section class="reading">
       <strong>{{ store.isReady ? store.note : '--' }}</strong>
+      <span v-if="store.isReady">MIDI {{ store.midiNote }}</span>
       <span>{{ store.isReady ? `${store.frequency.toFixed(1)} Hz · ${store.centsError.toFixed(1)} cents` : '等待单音输入' }}</span>
       <small v-if="store.signalState === 'unstable'">音高波动，请持续按住或弹奏同一琴键</small>
       <small v-else-if="store.signalState === 'silence' && store.isReady">信号暂时中断，保留最近稳定读数</small>
@@ -31,33 +32,80 @@ const connecting = ref(false)
 const error = ref<string | null>(null)
 let microphone: MicrophoneCapture | null = null
 let websocket: PianoWebSocket | null = null
+let lifecycleVersion = 0
 
 async function start(): Promise<void> {
+  if (connecting.value || connected.value) return
+  const version = ++lifecycleVersion
   connecting.value = true
   error.value = null
   try {
-    microphone = new MicrophoneCapture()
-    const sampleRate = await microphone.start((frame) => websocket?.sendAudio(frame))
-    websocket = new PianoWebSocket(`ws://localhost:8000/ws/piano?sample_rate=${sampleRate}`)
-    websocket.onMessage((data) => {
-      if ('error' in data) { error.value = data.error; return }
+    const currentMicrophone = new MicrophoneCapture()
+    microphone = currentMicrophone
+    const sampleRate = await currentMicrophone.start((frame) => websocket?.sendAudio(frame))
+    if (version !== lifecycleVersion) {
+      await currentMicrophone.stop()
+      return
+    }
+
+    const currentWebSocket = new PianoWebSocket(`ws://localhost:8000/ws/piano?sample_rate=${sampleRate}`)
+    websocket = currentWebSocket
+    currentWebSocket.onMessage((data) => {
+      if (websocket !== currentWebSocket) return
+      if ('error' in data) {
+        void failSession(data.error, currentWebSocket)
+        return
+      }
       if (isPianoSilenceResponse(data)) { store.markSilence(data.clear_display); return }
-      if (data.signal_state === 'stable') store.update(data)
+      if (data.signal_state === 'unstable') {
+        store.markUnstable(data)
+        return
+      }
+      store.update(data)
     })
-    websocket.onClose(() => { connected.value = false; connecting.value = false })
-    await websocket.connect()
+    currentWebSocket.onError(() => {
+      void failSession('钢琴识别连接异常，请检查后端服务后重试', currentWebSocket)
+    })
+    currentWebSocket.onClose(() => {
+      void failSession('钢琴识别连接已意外断开，请重新开始识别', currentWebSocket)
+    })
+    await currentWebSocket.connect()
+    if (version !== lifecycleVersion || websocket !== currentWebSocket) return
     connected.value = true
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '无法启动钢琴识别'
-    await stop()
-  } finally { connecting.value = false }
+    if (version === lifecycleVersion) {
+      error.value = cause instanceof Error ? cause.message : '无法启动钢琴识别'
+      lifecycleVersion++
+      await releaseResources()
+    }
+  } finally {
+    if (version === lifecycleVersion) connecting.value = false
+  }
+}
+
+async function releaseResources(): Promise<void> {
+  // 清理前先摘除引用，让显式 close 触发的回调不会递归进入异常清理。
+  const currentWebSocket = websocket
+  const currentMicrophone = microphone
+  websocket = null
+  microphone = null
+  currentWebSocket?.close()
+  await currentMicrophone?.stop()
+  connected.value = false
+  connecting.value = false
+  store.reset()
+}
+
+async function failSession(message: string, source: PianoWebSocket): Promise<void> {
+  if (websocket !== source) return
+  error.value = message
+  lifecycleVersion++
+  await releaseResources()
 }
 
 async function stop(): Promise<void> {
-  websocket?.close(); websocket = null
-  await microphone?.stop(); microphone = null
-  connected.value = false
-  store.reset()
+  lifecycleVersion++
+  await releaseResources()
 }
 onUnmounted(() => { void stop() })
 </script>

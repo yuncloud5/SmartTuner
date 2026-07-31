@@ -20,6 +20,11 @@ export const usePianoStore = defineStore('piano', () => {
     signalState.value = result.signal_state
   }
 
+  function markUnstable(result: PianoNoteResponse): void {
+    signalState.value = 'unstable'
+    stability.value = result.stability
+  }
+
   function markSilence(clearDisplay: boolean): void {
     signalState.value = 'silence'
     stability.value = 0
@@ -35,5 +40,17 @@ export const usePianoStore = defineStore('piano', () => {
     signalState.value = 'silence'
   }
 
-  return { frequency, note, midiNote, centsError, signalState, stability, isReady, update, markSilence, reset }
+  return {
+    frequency,
+    note,
+    midiNote,
+    centsError,
+    signalState,
+    stability,
+    isReady,
+    update,
+    markUnstable,
+    markSilence,
+    reset,
+  }
 })
