@@ -273,6 +273,11 @@ def _write_temp_file(path: Path, content: bytes) -> None:
         os.fsync(handle.fileno())
 
 
+def _claim_output_directory(path: Path) -> None:
+    """Exclusively create a target that was absent during output planning."""
+    path.mkdir(parents=True, exist_ok=False)
+
+
 def _atomic_replace(source: Path, destination: Path) -> None:
     os.replace(source, destination)
 
@@ -317,32 +322,29 @@ def _publish_artifacts(
         for name in GENERATED_RESULT_FILES
     }
     backed_up: list[str] = []
-    published: list[str] = []
+    attempted: list[str] = []
 
     try:
-        if plan.existed and not output.exists():
-            raise FileNotFoundError(
-                f"output disappeared after output planning: {output}"
-            )
         if plan.existed:
+            if not output.exists():
+                raise FileNotFoundError(
+                    f"output disappeared after output planning: {output}"
+                )
             stat = output.stat()
             current_identity = (stat.st_dev, stat.st_ino)
             if current_identity != plan.directory_identity:
                 raise RuntimeError(
                     f"output changed identity after output planning: {output}"
                 )
-        if (
-            not plan.existed
-            and output.exists()
-            and not plan.overwrite
-        ):
-            raise FileExistsError(
-                f"output was created after output planning: {output}"
-            )
-        if not output.exists():
-            output.mkdir(parents=True, exist_ok=False)
+        else:
+            try:
+                _claim_output_directory(output)
+            except FileExistsError as error:
+                raise FileExistsError(
+                    f"output was created after output planning: {output}"
+                ) from error
             created_output = True
-        elif not output.is_dir():
+        if not output.is_dir():
             raise ValueError(f"output is no longer a directory: {output}")
         _validate_known_targets(output)
 
@@ -356,12 +358,12 @@ def _publish_artifacts(
                 backed_up.append(name)
 
         for name in GENERATED_RESULT_FILES:
+            attempted.append(name)
             _atomic_replace(temporary[name], output / name)
-            published.append(name)
-    except Exception as publication_error:
+    except BaseException as publication_error:
         rollback_errors: list[Exception] = []
         preserved_backups: set[str] = set()
-        for name in reversed(published):
+        for name in reversed(attempted):
             if name in backed_up:
                 try:
                     _restore_backup(backups[name], output / name)

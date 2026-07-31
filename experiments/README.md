@@ -44,7 +44,7 @@ python scripts/generate_synthetic_piano_fixture.py --output ..\experiments\gener
 python scripts/evaluate_manifest.py --manifest ..\experiments\generated\synthetic-piano-v1\manifest.csv --split test --output ..\experiments\results\synthetic-piano-v1 --sample-rate 16000
 ```
 
-生成器固定使用 16 kHz、1.5 秒、确定性加法合成与淡入淡出，覆盖 A0、A4、C8 和多个八度；全部行标记 `source_kind=synthetic`。输出目录必须是新目录。评估器同样拒绝已有结果目录；只有显式加入 `--overwrite` 才会以支持回滚的流程替换 `predictions.csv`、`summary.json` 和 `confusion_matrix.csv` 三个已知文件，其他调用者文件保持不动。它会先完成全部样本评估和内存序列化，再写同目录临时文件；旧结果先复制并 fsync 到唯一备份，原目标仍在位，随后才逐文件原子替换。评估、序列化、临时写入或替换失败会尝试回滚为原来的完整三文件集合，且不递归删除调用者内容；若恢复本身失败，会保留仍可恢复的备份并在错误中给出精确路径。该流程是**可回滚发布**，不是跨进程崩溃或断电情形下“三文件整体原子”的承诺。`.`、`..`、当前目录、工作区根目录、用户主目录和卷根目录不能作为结果目标；计划时不存在但发布前被其他进程创建的目录，在未给 `--overwrite` 时也会拒绝。
+生成器固定使用 16 kHz、1.5 秒、确定性加法合成与淡入淡出，覆盖 A0、A4、C8 和多个八度；全部行标记 `source_kind=synthetic`。输出目录必须是新目录。评估器同样拒绝已有结果目录；只有显式加入 `--overwrite` 才会以支持回滚的流程替换 `predictions.csv`、`summary.json` 和 `confusion_matrix.csv` 三个已知文件，其他调用者文件保持不动。它会先完成全部样本评估和内存序列化，再写同目录临时文件；旧结果先复制并 fsync 到唯一备份，原目标仍在位，随后才逐文件原子替换。评估、序列化、临时写入、替换或 `KeyboardInterrupt`/`SystemExit` 等进程内中断会尝试回滚为原来的完整三文件集合，且不递归删除调用者内容；若恢复本身失败，会保留仍可恢复的备份并在错误中给出精确路径。该流程是**可回滚发布**，不是跨进程崩溃或断电情形下“三文件整体原子”的承诺。`.`、`..`、当前目录、工作区根目录、用户主目录和卷根目录不能作为结果目标。计划时不存在的目标通过一次排他 `mkdir` 认领；若发布前被其他进程创建，无论是否给出 `--overwrite` 都会拒绝，因为该目录从未在计划阶段获授权。对计划时已经存在的同一目录尚未实现跨进程互斥锁；多个发布者必须由调用方串行执行或使用不同输出目录。
 
 ## 音频准备
 

@@ -125,7 +125,7 @@ Vue：吉他调音仪表 / 钢琴 88 键高亮
 | `npm run test:coverage` | 全量生产源码 `src/**/*.{ts,vue}`（仅排除 `src/**/*.test.ts`）：Statements `79.57%`、Branches `83.04%`、Functions `86.04%`、Lines `79.57%` |
 | `npm run build` | 通过；JavaScript chunk `1,054.90 kB`（gzip `349.43 kB`），保留 `>500 kB` 警告 |
 | `npm audit` | 退出码 `1`；16 个漏洞（2 low、2 moderate、10 high、2 critical） |
-| 后端完整回归 | `343 passed, 4 warnings` |
+| 后端完整回归 | `346 passed, 4 warnings` |
 | 统一评估合成链路 smoke | 8/8 识别且分类正确；accuracy、coverage、macro-F1 均为 `1.0`；正确样本平均绝对音分误差 `4.33` |
 
 测试覆盖麦克风资源生命周期、实际采样率与帧复制，吉他/钢琴页面的组件级启动、停止、卸载、信号状态、错误与清理，吉他启动未决时卸载、旧会话回调隔离、连接中重复点击，以及钢琴 WebSocket 的错误回调、安全 JSON、精确 typed-array view 字节和幂等关闭。以上自动测试不能替代真实钢琴、麦克风权限和 Chrome/Edge 环境验收，也不提供公开样本量化结果。

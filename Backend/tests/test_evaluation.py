@@ -630,6 +630,41 @@ def test_overwrite_failure_after_one_replacement_rolls_back_prior_set(
     _assert_prior_results(output, prior)
 
 
+@pytest.mark.parametrize(
+    "interruption",
+    [KeyboardInterrupt(), SystemExit(17)],
+    ids=["keyboard-interrupt", "system-exit"],
+)
+def test_base_exception_after_real_replacement_rolls_back_attempted_target(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    interruption: BaseException,
+) -> None:
+    manifest, output = _evaluation_fixture(tmp_path)
+    prior = _seed_prior_results(output)
+    real_replace = runner_module._atomic_replace
+    interrupted = False
+
+    def replace_then_interrupt(source: Path, destination: Path) -> None:
+        nonlocal interrupted
+        real_replace(source, destination)
+        if ".tmp-" in source.name and not interrupted:
+            interrupted = True
+            raise interruption
+
+    monkeypatch.setattr(
+        runner_module,
+        "_atomic_replace",
+        replace_then_interrupt,
+    )
+
+    with pytest.raises(type(interruption)):
+        evaluate_manifest(manifest, "test", output, overwrite=True)
+
+    assert interrupted
+    _assert_prior_results(output, prior)
+
+
 def test_rollback_restore_failure_preserves_recoverable_backup_path(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -667,33 +702,39 @@ def test_rollback_restore_failure_preserves_recoverable_backup_path(
     assert (output / "keep.txt").read_text(encoding="utf-8") == "caller-owned"
 
 
-def test_concurrent_output_creation_is_not_overwritten_without_overwrite(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("overwrite", [False, True])
+def test_concurrent_output_creation_fails_exclusive_claim_without_changes(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    overwrite: bool,
 ) -> None:
     manifest, output = _evaluation_fixture(tmp_path)
-    real_serialize = runner_module._serialize_artifacts
+    real_claim = runner_module._claim_output_directory
+    prior: dict[str, bytes] = {}
 
-    def create_output_after_planning(
-        *args: object, **kwargs: object
-    ) -> dict[str, bytes]:
-        artifacts = real_serialize(*args, **kwargs)
+    def create_at_claim_boundary(path: Path) -> None:
         output.mkdir()
-        (output / "keep.txt").write_text("concurrent", encoding="utf-8")
-        return artifacts
+        prior.update(
+            {
+                name: f"concurrent-{name}".encode("utf-8")
+                for name in GENERATED_RESULT_FILES
+            }
+        )
+        for name, content in prior.items():
+            (output / name).write_bytes(content)
+        (output / "keep.txt").write_text("caller-owned", encoding="utf-8")
+        real_claim(path)
 
     monkeypatch.setattr(
         runner_module,
-        "_serialize_artifacts",
-        create_output_after_planning,
+        "_claim_output_directory",
+        create_at_claim_boundary,
     )
 
     with pytest.raises(FileExistsError, match="created after output planning"):
-        evaluate_manifest(manifest, "test", output)
+        evaluate_manifest(manifest, "test", output, overwrite=overwrite)
 
-    assert {
-        path.name for path in output.iterdir()
-    } == {"keep.txt"}
-    assert (output / "keep.txt").read_text(encoding="utf-8") == "concurrent"
+    _assert_prior_results(output, prior)
 
 
 def test_unknown_evaluator_bug_aborts_without_replacing_prior_results(
