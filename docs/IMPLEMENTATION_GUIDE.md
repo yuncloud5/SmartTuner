@@ -1,0 +1,1077 @@
+# SmartTuner 从零实现导读
+
+这份文档回答两个问题：
+
+1. 当前每个功能是怎样从输入一步步写到输出的。
+2. 如果你从空目录重建 SmartTuner，应该先写什么、怎样验证，再接着写什么。
+
+它不是一份只讲类名的 API 手册。阅读时请始终沿着一条真实数据流追踪：乐器发声，浏览器取得 PCM，后端识别频率，业务层解释结果，稳定器决定是否展示，前端更新界面。
+
+本文以当前仓库代码为准。当前已实现吉他单音调音、钢琴单音识别、前端实时页面和统一离线评估框架。24 类大/小三和弦、和弦练习、评分与历史仍未实现。后文会给出它们的建议实现顺序，但不会把设计建议写成现有能力。
+
+相关文档：
+
+- [README](../README.md)：安装、启动、接口和当前验证快照。
+- [项目计划](../PROJECT_PLAN.md)：Stage 0 到 Stage 7 的范围与验收条件。
+- [可复现评估契约](../experiments/README.md)：清单、指标和结果文件的精确定义。
+- [钢琴真实乐器验收协议](acceptance/PIANO_REAL_INSTRUMENT_ACCEPTANCE.md)：实机执行步骤与空白记录表。
+
+## 1. 先建立一张完整地图
+
+### 1.1 当前实时产品链
+
+```mermaid
+flowchart LR
+    A["吉他或钢琴发声"] --> B["浏览器麦克风"]
+    B --> C["Web Audio API<br/>单声道 Float32 PCM"]
+    C --> D["吉他或钢琴 WebSocket 客户端"]
+    D --> E["FastAPI WebSocket"]
+    E --> F["AudioBuffer<br/>8192 样本环形缓冲"]
+    F --> G["4096 样本窗口<br/>1024 样本 hop"]
+    G --> H["原始 RMS 静音门限"]
+    H --> I["去直流与归一化"]
+    I --> J["YIN 单音基频检测"]
+    J --> K{"产品模式"}
+    K --> L["吉他目标弦匹配"]
+    K --> M["钢琴 A0-C8 范围约束"]
+    L --> N["吉他 ResultStabilizer"]
+    M --> O["钢琴 NoteStabilizer"]
+    N --> P["JSON 状态协议"]
+    O --> P
+    P --> Q["Pinia Store"]
+    Q --> R["调音仪表或 88 键高亮"]
+```
+
+这条链有三个容易混淆的分层：
+
+- YIN 只回答`这段音频的主频大约是多少`。
+- 吉他调音引擎或钢琴识别器回答`这个频率在当前产品模式中代表什么`。
+- 稳定器回答`这个结果是否连续到足以显示`。
+
+稳定不等于正确。一个错误音高只要连续出现，也可能成为稳定结果。真正的正确性还取决于声源、房间、麦克风、采样率和检测算法。
+
+### 1.2 离线评估链
+
+```mermaid
+flowchart LR
+    A["严格版本化 CSV 清单"] --> B["只读取一次并计算 SHA-256"]
+    B --> C["加载、切片、下混、重采样"]
+    C --> D["评估器注册表"]
+    D --> E["产品 PianoRecognizer"]
+    E --> F["逐样本 Prediction"]
+    F --> G["按 source_kind 隔离指标"]
+    G --> H["内存序列化"]
+    H --> I["可回滚发布"]
+    I --> J["predictions.csv"]
+    I --> K["summary.json"]
+    I --> L["confusion_matrix.csv"]
+```
+
+离线评估复用产品识别器，不复制一套`专门为跑分服务`的 YIN。这样，评估数字对应的才是产品算法。
+
+## 2. 读代码前必须懂的五个概念
+
+### 2.1 PCM、采样率和字节序
+
+麦克风不会直接给出音名。它按固定时间间隔记录空气振动的幅值，形成 PCM 样本数组。浏览器端当前发送：
+
+- 单声道；
+- 每个样本为 32 位浮点数；
+- 吉他客户端显式编码为 little-endian；
+- 采样率使用浏览器实际 `AudioContext.sampleRate`，不能假设一定是 16000 Hz 或 48000 Hz。
+
+采样率决定每秒有多少个样本，也限制可表示的最高频率。按奈奎斯特条件，检测上限必须低于采样率的一半。钢琴识别器虽然支持 `A0-C8`，但这不代表任意低采样率都能覆盖 C8。
+
+### 2.2 窗口和 hop
+
+音高算法需要一段连续波形，而不是单个样本。
+
+- 窗口大小 4096：每次拿最近 4096 个样本分析。
+- hop 大小 1024：每累计 1024 个新样本，允许产生一次新分析。
+- 环形缓冲容量 8192：保留足够的最近历史，不让数组无限增长。
+
+窗口越长，低音周期更容易被看清，但响应会变慢。窗口越短，响应更快，但低音和噪声下更容易波动。这是实时调音的基本取舍。
+
+### 2.3 RMS 和归一化的顺序
+
+RMS 用来估计一段信号的能量。当前流程先在原始音频上检查 RMS，再做归一化：
+
+```text
+原始 PCM
+  → RMS < 1e-3：按静音处理
+  → 否则去直流
+  → 按峰值归一化
+  → YIN
+```
+
+顺序不能反过来。极弱噪声经过归一化后也会被放大到接近满幅，如果此时才检查音量，噪声会伪装成有效乐音。
+
+### 2.4 频率、MIDI、音名和音分
+
+系统以十二平均律和 `A4 = 440 Hz` 为产品参考。
+
+频率转 MIDI：
+
+```text
+midi = round(69 + 12 × log2(frequency / 440))
+```
+
+MIDI 转标准频率：
+
+```text
+target_frequency = 440 × 2 ^ ((midi - 69) / 12)
+```
+
+实际频率相对目标频率的音分：
+
+```text
+cents = 1200 × log2(actual_frequency / target_frequency)
+```
+
+- `cents > 0`：实际声音偏高。
+- `cents < 0`：实际声音偏低。
+- 一个半音是 100 cents。
+
+代码入口是 [note_converter.py](../Backend/app/music/note_converter.py)。这里是最适合初学者先读的文件，因为后端其他模块都依赖这套换算。
+
+### 2.5 单音识别和和弦识别不是同一个问题
+
+YIN 估计一个主频，适合一次只有一个主要基频的输入。和弦包含多个同时存在的音高，不能把`单个 f0`简单映射成和弦。未来和弦功能需要频谱或色度特征、24 类模型、拒识与置信度，再接独立的时序稳定器。
+
+因此，当前钢琴页面只能识别单键。虚拟键盘高亮也只是识别结果的可视化，不是可点击发声的电子琴。
+
+## 3. 推荐阅读顺序
+
+不要从 `main.py` 开始把每个 import 都点一遍。按数据变化顺序读，理解会快很多：
+
+1. [note_converter.py](../Backend/app/music/note_converter.py)：频率怎样变成音乐语义。
+2. [preprocess.py](../Backend/app/audio/preprocess.py) 与 [pitch_detector.py](../Backend/app/pitch/pitch_detector.py)：波形怎样变成主频。
+3. [tuning_engine.py](../Backend/app/tuning/tuning_engine.py) 与 [tuner.py](../Backend/app/realtime/tuner.py)：主频怎样变成调音结果或钢琴音符信息。
+4. [stabilizer.py](../Backend/app/realtime/stabilizer.py) 与 [note_stabilizer.py](../Backend/app/realtime/note_stabilizer.py)：为什么界面不直接显示每一帧。
+5. [buffer.py](../Backend/app/realtime/buffer.py) 和四个 API 文件：实时状态怎样挂到 REST 与 WebSocket。
+6. 前端按 `microphone.ts → types → WebSocket client → store → view → component` 阅读。
+7. 最后读 `Backend/app/evaluation/`，理解产品结果怎样变成可追溯实验结果。
+
+仓库目录中的职责如下：
+
+| 目录 | 当前职责 | 不要误解为 |
+| --- | --- | --- |
+| `Backend/app/audio/` | 音频预处理和本机录音辅助 | 浏览器产品链由 `AudioRecorder` 采音 |
+| `Backend/app/pitch/` | YIN 单音主频检测 | 和弦分类器 |
+| `Backend/app/music/` | 音乐数学换算 | 时序稳定器 |
+| `Backend/app/tuning/` | 吉他目标弦匹配和高低判定 | 从音频直接检测频率 |
+| `Backend/app/realtime/` | 缓冲、编排和稳定化 | 网络路由 |
+| `Backend/app/piano/` | 钢琴单音范围约束 | 多音钢琴转录 |
+| `Backend/app/evaluation/` | 离线清单、指标和产物发布 | 线上实时服务 |
+| `Backend/scripts/` | 显式诊断和评估命令 | pytest 自动收集入口 |
+| `Frontend/src/audio/` | 浏览器麦克风 | 服务端声卡访问 |
+| `Frontend/src/api/` | WebSocket 客户端和遗留 HTTP 包装 | 后端实现 |
+| `Frontend/src/stores/` | 可显示状态 | 音高算法 |
+| `Frontend/src/views/` | 页面会话生命周期 | 可复用算法库 |
+
+## 4. 后端基础功能怎样写
+
+### 4.1 音频预处理
+
+实现文件：[preprocess.py](../Backend/app/audio/preprocess.py)
+
+输入是 NumPy 一维浮点数组，输出是适合音高检测的数组。当前有两步：
+
+1. 去直流：减去数组均值，让波形围绕 0 摆动。
+2. 峰值归一化：除以最大绝对值，让有效信号落到稳定幅值范围。
+
+概念伪代码：
+
+```python
+def preprocess(audio):
+    centered = audio - mean(audio)
+    peak = max(abs(centered))
+    if peak is too small:
+        return centered
+    return centered / peak
+```
+
+静音门限不放在这个函数里，而是在 [tuner.py](../Backend/app/realtime/tuner.py) 的 `RealTimeTuner` 中针对原始信号检查。这样可以保留`归一化前的真实能量`。
+
+测试应回答：
+
+- 常量偏置是否被移除；
+- 正常信号是否归一化；
+- 全零和极弱数组是否产生 NaN 或除零；
+- 输入形状和数值类型是否符合算法预期。
+
+### 4.2 YIN 单音基频检测
+
+实现文件：[pitch_detector.py](../Backend/app/pitch/pitch_detector.py)
+
+当前 `PitchDetector` 使用 `librosa.yin`。YIN 的核心直觉是：如果波形每隔某个样本间隔重复一次，这个间隔就是周期，采样率除以周期就是频率。
+
+当前编写逻辑：
+
+```text
+预处理后的窗口
+  → 在 fmin 到 fmax 中运行 librosa.yin
+  → 过滤无效帧
+  → 取所有有效帧频率的中位数
+  → 四舍五入到 0.1 Hz
+  → 没有有效结果时返回 0.0
+```
+
+使用中位数而不是均值，是为了降低个别倍频或半频错误对整窗结果的影响。
+
+当前边界：
+
+- 没有输出 voiced probability 或置信度。
+- 异常会被转换为 `0.0`，调用方把它当无有效音高。这能保护实时循环，但也可能隐藏新的程序错误，调试时需要结合日志。
+- 它是单音基频检测器，不能直接承担 24 类和弦识别。
+
+### 4.3 音乐数学转换
+
+实现文件：[note_converter.py](../Backend/app/music/note_converter.py)
+
+这一层只做确定性数学，不接触 WebSocket，也不关心吉他或钢琴。主要能力包括：
+
+- 频率转最近 MIDI 整数；
+- MIDI 转音名；
+- MIDI 转十二平均律标准频率；
+- 实际频率相对目标频率的 cents；
+- 组合成 `NoteInfo`。
+
+把这些运算集中在一个模块有两个好处：
+
+1. 吉他、钢琴和评估框架不会各写一套略有差异的公式。
+2. 边界测试可以直接验证 A4、八度关系、半音和非法频率。
+
+音名当前以升号规范形式为主。API 输入可以由更上层解析降号，但评估标签使用规范升号名，避免同一个音出现两种字符串。
+
+### 4.4 吉他目标调弦与判定
+
+实现文件：[tuning_engine.py](../Backend/app/tuning/tuning_engine.py)
+
+吉他引擎接收`已经检测出的频率`，再决定它最接近哪一根目标弦。标准调弦按 1 弦到 6 弦排列：
+
+| 弦 | 目标音 |
+| --- | --- |
+| 1 | E4 |
+| 2 | B3 |
+| 3 | G3 |
+| 4 | D3 |
+| 5 | A2 |
+| 6 | E2 |
+
+Drop D 只把 6 弦目标改为 D2，Open G 和自定义调弦同样只是换目标集合。它们不会修改 YIN 的检测过程。
+
+核心逻辑：
+
+```python
+for target in target_strings:
+    cents = cents_between(detected_frequency, target.frequency)
+choose target with minimum abs(cents)
+
+if abs(cents) <= 5:
+    status = "in_tune"
+elif cents > 0:
+    status = "sharp"
+else:
+    status = "flat"
+```
+
+后端配置层支持 1 到 12 个目标音，当前前端自定义界面固定为六弦。API 实际状态值是小写 `in_tune`、`sharp`、`flat`。
+
+这里有一个产品语义：系统寻找`当前声音最接近的目标弦`，并不知道用户手指实际拨了哪根弦。相邻弦串音、泛音或错误八度都可能改变匹配结果。
+
+### 4.5 `RealTimeTuner` 编排器
+
+实现文件：[tuner.py](../Backend/app/realtime/tuner.py)
+
+`RealTimeTuner` 把前几层串起来：
+
+```text
+原始窗口
+  → 原始 RMS 门限
+  → preprocess
+  → PitchDetector
+  → 吉他：TuningEngine.analyze
+  → 或钢琴：get_note_info
+```
+
+它不是网络类。REST、WebSocket、钢琴识别器和评估器都可以复用它，这是刻意保留的分层。
+
+吉他结果需要目标弦语义，所以走调音引擎。钢琴只需要频率对应的通用 `NoteInfo`，然后由钢琴识别器检查音域。
+
+### 4.6 滑动缓冲和分析节奏
+
+实现文件：[buffer.py](../Backend/app/realtime/buffer.py)
+
+每个 WebSocket 连接有自己的 `AudioBuffer`，不会和另一位用户共享波形或稳定器状态。缓冲区持续接收前端小帧，只保留最近 8192 个样本。
+
+概念伪代码：
+
+```python
+on_binary_frame(samples):
+    buffer.append(samples)
+    if buffer.has_window(4096) and new_samples_since_last_analysis >= 1024:
+        window = buffer.latest(4096)
+        result = analyze(window)
+        mark_analysis_position()
+```
+
+当前实现每收到一个 WebSocket 数据包最多触发一次分析，不会用 `while` 追赶一个超大数据包中包含的多个 hop。正常浏览器每次发送 2048 样本，这个问题通常不明显，但自定义客户端一次发送很大块时会减少分析次数。
+
+实时路径不做重采样。前端必须把真实采样率放进查询参数，后端用同一采样率解释 PCM。谎报采样率会按比例改变检测频率。
+
+### 4.7 吉他结果稳定器
+
+实现文件：[stabilizer.py](../Backend/app/realtime/stabilizer.py)
+
+每一窗 YIN 结果都可能抖动。如果 UI 直接更新，音名和指针会不断跳。`ResultStabilizer` 维护最近 5 个候选，默认要求：
+
+- 至少 3 个候选属于同一目标弦；
+- 这些候选的 cents 跨度不超过 8；
+- 相邻有效结果间隔超过 0.25 秒时重置窗口；
+- 进入`调准`使用 4 cents 阈值；
+- 已进入后直到超过 7 cents 才退出；
+- 连续 3 次静音才要求前端清空旧显示。
+
+4/7 的双阈值叫滞回。它避免结果在单一 5 cents 边界附近来回切换。
+
+输出分三种：
+
+| 状态 | 含义 | 前端处理 |
+| --- | --- | --- |
+| `stable` | 最近结果足够一致 | 更新主音符和仪表 |
+| `unstable` | 有信号，但不够一致 | 保留最近 stable 值，只显示波动提示 |
+| `silence` | 当前无有效音高 | 根据 `clear_display` 决定是否清空 |
+
+再次提醒：`stable` 只表示连续一致，不保证乐器调准，也不保证算法识别正确。
+
+### 4.8 钢琴单音识别与稳定器
+
+实现文件：
+
+- [recognizer.py](../Backend/app/piano/recognizer.py)
+- [note_stabilizer.py](../Backend/app/realtime/note_stabilizer.py)
+
+`PianoRecognizer` 没有复制 YIN。它调用 `RealTimeTuner.get_note_info()`，然后只接受 MIDI `21-108`，也就是 `A0-C8`。
+
+钢琴稳定器不按吉他弦聚合，而是按 MIDI 音符聚合。默认规则是最近 5 个候选至少 3 个 MIDI 相同，cents 跨度不超过 12，连续 3 次静音清屏。
+
+它和吉他稳定器目前还有一处语义差异：钢琴稳定器没有 0.25 秒有效结果间隔重置。以后统一实时状态机时，应先决定这是产品差异还是遗漏，不能只为减少重复代码而强行合并。
+
+### 4.9 REST 与 WebSocket
+
+入口文件：
+
+- [main.py](../Backend/app/main.py)
+- [吉他 REST](../Backend/app/api/routes.py)
+- [吉他 WebSocket](../Backend/app/api/websocket.py)
+- [钢琴 REST](../Backend/app/api/piano.py)
+- [钢琴 WebSocket](../Backend/app/api/piano_websocket.py)
+
+当前路由：
+
+| 方法 | 路径 | 是否保留时序状态 | 用途 |
+| --- | --- | --- | --- |
+| GET | `/` | 否 | 服务信息 |
+| GET | `/api/tuning/health` | 否 | 固定存活响应，不是算法健康检查 |
+| POST | `/api/tuning/analyze` | 否 | 单次吉他窗口分析 |
+| WS | `/ws/tuner` | 是 | 吉他实时调音 |
+| POST | `/api/piano/analyze` | 否 | 单次钢琴窗口分析 |
+| WS | `/ws/piano` | 是 | 钢琴实时单音 |
+
+REST 适合调试固定数组，因为一次请求对应一次结果。WebSocket 适合产品实时链，因为一个连接可以持有缓冲区、稳定器和静音计数。
+
+WebSocket 主协议是单声道 `float32 little-endian` 二进制。吉他连接还接受查询参数：
+
+- `sample_rate`：解释 PCM 的真实采样率；
+- `target_notes`：JSON 编码的目标音名数组。
+
+有结果时响应必须明确包含 `silence: false`。静音响应包含 `silence: true` 和 `clear_display`。这个显式判别字段防止成功负载被 JavaScript 的宽松真假值误判成静音。
+
+当前 API 边界并不完全统一：
+
+- 吉他会静默丢弃不足 4 字节的二进制尾部，钢琴会明确拒绝。
+- 吉他 WS 有通用内部错误关闭路径，钢琴 WS 的兜底较窄。
+- REST 路由在异步端点中直接执行同步 CPU 分析。
+- CORS 允许所有来源，只适合作为开发配置。
+
+这些差异应通过协议测试先固定目标语义，再做统一，不要直接复制某一边的行为。
+
+## 5. 前端功能怎样写
+
+### 5.1 应用骨架和路由
+
+入口：
+
+- [main.ts](../Frontend/src/main.ts)
+- [App.vue](../Frontend/src/App.vue)
+- [router/index.ts](../Frontend/src/router/index.ts)
+
+`main.ts` 创建 Vue 应用，安装 Pinia、Vue Router 和 Element Plus。`App.vue` 只提供路由出口。当前路由有：
+
+- `/`：吉他调音；
+- `/piano`：钢琴单音。
+
+路由使用 history 模式。以后生产部署时，Web 服务器必须把未知前端路径回退到 `index.html`，否则直接刷新 `/piano` 会得到 404。
+
+页面目前同步导入。主 JavaScript chunk 已超过 1 MB，新增和弦与练习页面前应改为路由懒加载。
+
+### 5.2 浏览器麦克风采集
+
+实现文件：[microphone.ts](../Frontend/src/audio/microphone.ts)
+
+启动顺序：
+
+```text
+navigator.mediaDevices.getUserMedia
+  → 请求单声道
+  → 关闭 echoCancellation、noiseSuppression、autoGainControl
+  → 创建或恢复 AudioContext
+  → 读取真实 sampleRate
+  → 创建 ScriptProcessorNode，buffer size 2048
+  → 每帧复制 Float32Array
+  → 调用页面提供的 onAudioData
+```
+
+关闭浏览器音频增强，是为了减少浏览器 DSP 对乐器谐波、音头和幅值的改变。
+
+处理节点通过增益为 0 的节点连接到 destination。部分浏览器只有节点接入输出图时才会持续触发回调，零增益又能防止麦克风声音从扬声器回放。
+
+每帧必须复制：
+
+```typescript
+const copied = new Float32Array(inputChannelData)
+```
+
+Web Audio 的输入缓冲可能被下一次回调复用。直接把原引用异步交给 WebSocket，数据可能在发送前已经改变。
+
+停止时要按资源反向清理：
+
+1. 清空处理回调；
+2. 断开处理器、输入源和零增益节点；
+3. 停止所有 `MediaStreamTrack`；
+4. 关闭 `AudioContext`；
+5. 清空字段，让重复 `stop()` 仍然安全。
+
+当前使用的 `ScriptProcessorNode` 已废弃，后续应迁移 AudioWorklet。迁移时不能只替换 API，还要重新验证分帧大小、线程通信、停止竞态和真实设备延迟。
+
+### 5.3 WebSocket 客户端
+
+实现文件：
+
+- [websocket.ts](../Frontend/src/api/websocket.ts)
+- [piano_websocket.ts](../Frontend/src/api/piano_websocket.ts)
+
+吉他客户端负责：
+
+- 建连和回调注册；
+- 把每个 float 样本显式写成 little-endian；
+- 解析 JSON；
+- 最多 5 次线性延迟重连；
+- 显式关闭。
+
+钢琴客户端更简单：
+
+- 不自动重连；
+- 精确发送 typed-array view 对应的字节区间；
+- JSON 错误交给页面；
+- 重复关闭不重复操作底层 socket。
+
+两者目前不是完全等价的协议实现。钢琴发送依赖浏览器平台的 typed-array 字节序，主流平台通常是 little-endian，但没有吉他客户端那样明确。
+
+吉他重连还有一个尚未动态复现的代码风险：延迟重连计时器没有保存和取消。用户显式停止前若已排定重连，计时器之后仍可能调用 `connect()`，而 `connect()` 又会打开重连开关。修复前应先给客户端补直接测试，复现`断线已排定重连 → 用户停止 → 计时器触发`序列。
+
+两个页面当前都硬编码 `ws://localhost:8000`。Vite 虽然配置了 `/ws` 代理，页面没有使用它。这会造成：
+
+- 手机通过局域网访问时，`localhost` 指向手机自身；
+- HTTPS 页面不能连接不安全的 `ws://`；
+- 后端换端口或同源部署时必须改源码；
+- 当前实现不能声称已经支持生产 HTTPS/WSS。
+
+### 5.4 协议类型
+
+实现文件：
+
+- [tuner.ts](../Frontend/src/types/tuner.ts)
+- [piano.ts](../Frontend/src/types/piano.ts)
+
+类型使用 `silence` 作为判别字段：
+
+```typescript
+type Result = StableOrUnstableResult | SilenceResult
+
+// 成功分支
+{ silence: false, signal_state: "stable" | "unstable", ... }
+
+// 静音分支
+{ silence: true, clear_display: boolean, ... }
+```
+
+判断静音时必须写成 `value.silence === true`。如果写成`没有 silence 字段就算静音`，成功响应会因为 `silence: false` 或字段解析问题被错误清屏。
+
+TypeScript 只能约束编译时。当前客户端对服务端 JSON 没有运行时 schema 校验，合法 JSON 中的缺字段或错误类型仍可能进入 store。未来共享协议时可加入 Zod 等运行时校验，但应先统一后端错误格式。
+
+### 5.5 Pinia 中的双层状态
+
+实现文件：
+
+- [tuner store](../Frontend/src/stores/tuner.ts)
+- [piano store](../Frontend/src/stores/piano.ts)
+
+两个 store 都把状态分成两层：
+
+1. 最近一次可信的 stable 结果。
+2. 此刻的信号状态，例如 unstable、短静音、长静音。
+
+因此：
+
+- stable 更新主音符；
+- unstable 只更新波动提示，保留主音符；
+- 短静音保留主音符；
+- `clear_display: true` 才清空；
+- 用户停止或会话失败会完全 reset。
+
+这比`每个消息覆盖整个页面`更适合乐器输入。拨弦后的自然衰减不会立刻把用户刚看到的结果擦掉。
+
+这个模型也适合未来和弦页：保留`最后稳定和弦`，另显示`当前候选与置信度`。
+
+### 5.6 吉他页面会话
+
+实现文件：[Tuner.vue](../Frontend/src/views/Tuner.vue)
+
+用户点击开始后：
+
+1. 防止连接中或已连接时重复启动。
+2. 增加 `lifecycleVersion`。
+3. 新建麦克风并等待权限。
+4. 权限返回后检查版本和麦克风对象身份。
+5. 用真实采样率及目标调弦建立 WebSocket。
+6. 每个回调再次检查版本和 socket 身份。
+7. 按 error、silence、unstable、stable 分流。
+
+`lifecycleVersion` 解决的是异步竞态。例如用户打开权限弹窗后立刻离开页面，权限稍后才批准。没有版本检查时，已经卸载的页面仍会建立 socket 和占用麦克风。
+
+对象身份检查解决另一个竞态：第一次会话的旧 `close` 或 `message` 在第二次会话建立后才到达。旧回调不能关闭新资源，也不能污染新 store。
+
+清理时先把全局资源引用摘除，再调用底层 `close()`。否则显式关闭触发的回调可能再次进入同一清理逻辑。
+
+调弦配置位于页面层：
+
+- Standard、Drop D、Open G 为内置数组；
+- 自定义模式固定六弦；
+- 自定义值写入 `localStorage`；
+- 读取到损坏数据时回退 Standard；
+- 非 Standard 模式通过 `target_notes` 查询参数传给后端。
+
+### 5.7 吉他显示组件
+
+实现文件：
+
+- [NoteDisplay.vue](../Frontend/src/components/NoteDisplay.vue)
+- [PitchMeter.vue](../Frontend/src/components/PitchMeter.vue)
+
+`NoteDisplay` 根据 store 显示当前音名、目标音、频率和弦号。没有可显示结果时使用占位符。
+
+`PitchMeter` 把 cents 钳制到 `-50` 到 `+50`，避免指针跑出仪表。稳定结果按误差区间着色：
+
+- 约 `±5 cents`：绿色；
+- 约 `±15 cents`：橙色；
+- 更大偏差：红色；
+- unstable：橙色提示；
+- silence：回中。
+
+当前 `Tuner.vue` 向 `PitchMeter` 传了 `cents-error`，但组件没有声明这个 prop，而是直接读取 Pinia。这是一个小耦合点。要么删掉无效属性并明确 store 驱动，要么让组件成为纯 props 展示组件，不宜同时保留两种接口。
+
+### 5.8 钢琴页面和 88 键
+
+实现文件：
+
+- [Piano.vue](../Frontend/src/views/Piano.vue)
+- [PianoKeyboard.vue](../Frontend/src/components/PianoKeyboard.vue)
+
+钢琴页沿用麦克风、真实采样率、生命周期版本和 stable/unstable/silence 分流，但它不自动重连。连接失败或远端关闭后，页面清理资源并要求用户重新开始。
+
+`PianoKeyboard` 生成 MIDI `21-108` 的 88 个键。只有 store 中最近 stable 的 MIDI 会获得 active 样式。键盘没有点击事件，也不合成声音。
+
+钢琴页与吉他页的竞态覆盖仍不完全一致。钢琴音频帧回调通过当前全局 socket 发送，没有同时验证麦克风实例身份。正常停止会清空音频回调，但极晚到达的旧帧理论上可能进入新会话。这个边界尚未动态复现，应先写测试再决定是否抽取共享会话组合函数。
+
+## 6. 统一离线评估怎样写
+
+### 6.1 为什么不能只打印一个准确率
+
+一个毕业设计数字至少要回答：
+
+- 用的是哪批音频；
+- 音频标签和切分是什么；
+- 运行的是哪版算法；
+- 合成、公开、真实来源有没有混在一起；
+- 拒识算不算错；
+- 结果文件是否对应同一次运行；
+- 失败样本有没有被悄悄跳过。
+
+`Backend/app/evaluation/` 的职责就是把这些条件变成机器可检查的契约。
+
+### 6.2 严格清单和不可变身份
+
+实现文件：[manifest.py](../Backend/app/evaluation/manifest.py)
+
+清单 schema 是 `smarttuner-evaluation-manifest-v1`，固定 15 列，顺序也固定。核心字段包括样本 ID、任务、乐器、split、来源类型、分组、音频路径、标签、切片边界、来源 URL、许可证和匿名设备信息。
+
+加载器只读文件字节一次。相同的字节同时用于：
+
+1. UTF-8 解码；
+2. strict CSV 解析；
+3. SHA-256。
+
+这样即使运行期间原路径被其他程序修改，本次解析内容和摘要仍指向同一份快照。
+
+严格拒绝的情况包括：
+
+- 表头缺列、增列或重排；
+- 重复 `sample_id`；
+- 音频绝对路径、目录逃逸或文件不存在；
+- 非法枚举和非规范钢琴标签；
+- 非有限或非法切片边界；
+- public 样本缺 URL 或许可证；
+- 相同 `group_id` 跨 development、test、acceptance。
+
+schema 预留了 `task=chord`，但默认注册表只有 `single_note+piano`。字段可表达未来任务，不等于和弦评估器已经实现。
+
+### 6.3 确定性音频准备
+
+实现文件：[audio.py](../Backend/app/evaluation/audio.py)
+
+处理顺序：
+
+```text
+soundfile 读取 WAV/FLAC 为二维 float32
+  → 多声道用 float64 算术平均下混
+  → 按源采样率把秒数 round 到样本边界
+  → 检查切片没有越过末尾
+  → 用最大公约数约分采样率比例
+  → scipy.signal.resample_poly
+  → 连续单声道 float32
+```
+
+离线评估会重采样，实时产品链不会。这是两条路径的重要区别。
+
+### 6.4 评估器协议和注册表
+
+实现文件：
+
+- [protocol.py](../Backend/app/evaluation/protocol.py)
+- [registry.py](../Backend/app/evaluation/registry.py)
+- [piano.py](../Backend/app/evaluation/piano.py)
+
+统一 `Prediction` 记录：
+
+- 期望与预测标签；
+- 期望与预测 MIDI；
+- 是否识别；
+- 是否正确；
+- cents；
+- 处理时间；
+- 错误原因；
+- 错误阶段。
+
+注册表根据 `(task, instrument)` 选择评估器。一次运行的所选 split 只能对应一个同构组合，不能把钢琴单音、吉他单音、和弦混在一个摘要中。
+
+钢琴适配器直接调用产品 `PianoRecognizer`，算法标识为 `piano-single-note-product-yin-v1`。以后增加和弦时，应注册新的 `(chord, guitar)` 或 `(chord, piano)` 评估器，而不是在 runner 中写大量 `if task == ...`。
+
+协议目前主要靠结构约定，没有在运行时重新证明自定义评估器的 `recognized`、`correct` 和标签空间彼此一致。新增评估器时，必须给这些不变量写契约测试。
+
+### 6.5 指标
+
+实现文件：[metrics.py](../Backend/app/evaluation/metrics.py)
+
+当前公式：
+
+```text
+note_accuracy = correct / all
+recognition_coverage = recognized / all
+recognized_only_accuracy = correct / recognized
+mean_absolute_cents_error = 分类正确样本的 mean(abs(cents_error))
+F1(label) = 2TP / (2TP + FP + FN)
+macro_f1 = 实际出现的期望标签 F1 的非加权平均
+```
+
+`p95_processing_time_ms` 使用真正调用评估器的耗时做线性插值 95 百分位，不包含音频文件读取。音频加载失败的耗时为 null，不用伪造的 0 拉低 P95。
+
+所有空分母都输出 JSON `null`，不会用 0 混淆`没有数据`和`结果为零`。
+
+指标按 `source_kind` 隔离：
+
+- synthetic；
+- public；
+- real。
+
+只有一种来源时，顶层指标才指向该来源。有多种来源时，顶层数字被抑制为 null，真实数字只放在分来源字段中。这条规则防止大量简单合成音稀释真实录音错误。
+
+钢琴音区分组：
+
+- low：MIDI `21-47`；
+- middle：MIDI `48-83`；
+- high：MIDI `84-108`。
+
+### 6.6 Runner、错误和三文件发布
+
+实现文件：
+
+- [runner.py](../Backend/app/evaluation/runner.py)
+- [errors.py](../Backend/app/evaluation/errors.py)
+- [evaluate_manifest.py](../Backend/scripts/evaluate_manifest.py)
+
+运行顺序：
+
+```text
+加载完整清单并查泄漏
+  → 选择 split
+  → 确认 task/instrument 同构
+  → 选择评估器
+  → 逐样本加载和预测
+  → 计算分组指标与混淆矩阵
+  → 三个结果在内存中全部序列化
+  → 规划输出目录
+  → 写同目录临时文件并 fsync
+  → 备份既有三个目标文件并 fsync
+  → os.replace 逐文件发布
+  → 清理备份
+```
+
+固定结果：
+
+```text
+predictions.csv
+summary.json
+confusion_matrix.csv
+```
+
+声明为可恢复的音频加载或预测错误会变成逐样本拒识记录。结果仍会发布，CLI 返回 1，方便检查错误样本。未知 `TypeError`、`AttributeError` 等程序错误不会被吞掉，而是中止运行并保留既有完整结果。
+
+覆盖模式具备进程内回滚能力。替换或 `KeyboardInterrupt`、`SystemExit` 等 `BaseException` 发生时，runner 尝试恢复旧文件。恢复失败会保留可恢复备份并报告精确路径。
+
+这不是断电或进程崩溃场景下的三文件整体原子事务。对计划时已存在的输出目录也没有跨进程发布锁，多个发布者必须串行或使用不同目录。
+
+### 6.7 合成 fixture 能证明什么
+
+实现文件：[generate_synthetic_piano_fixture.py](../Backend/scripts/generate_synthetic_piano_fixture.py)
+
+生成器使用固定参数产生 8 个钢琴音高的基频与二、三次谐波，并写出 synthetic 清单。它适合证明：
+
+- 清单能加载；
+- 音频能准备；
+- 产品识别器能调用；
+- 指标能计算；
+- 三个文件能发布。
+
+它不能证明：
+
+- 真实钢琴音色准确率；
+- 麦克风、房间或浏览器链路；
+- 公开数据表现；
+- 跨浏览器延迟；
+- 钢琴实机验收通过。
+
+## 7. 自动测试怎样对应实现
+
+### 7.1 后端测试分层
+
+| 测试文件 | 证明范围 | 不证明 |
+| --- | --- | --- |
+| `test_audio.py` | 去直流、归一化、本机录音格式 | 真实麦克风可用 |
+| `test_pitch.py` | 合成单音下的 YIN | 真实乐器准确率 |
+| `test_music.py` | 频率、MIDI、音名、cents 数学 | 实时稳定性 |
+| `test_tuning.py` | 目标弦匹配和高低状态 | 浏览器显示 |
+| `test_realtime.py` | 缓冲和编排 | 运行中网络服务 |
+| `test_stabilizer.py` | 窗口、滞回、静音防抖 | 识别本身正确 |
+| `test_piano.py` | A0-C8 与音符稳定器 | 真实钢琴 |
+| `test_api.py` | TestClient 内的 REST/WS 契约 | 浏览器和实际端口 |
+| `test_evaluation.py` | 清单、指标、注册、回滚和 CLI | public/real 数据表现 |
+| `test_diagnostic_scripts.py` | 诊断脚本导入边界和错误输出 | PyTorch、PortAudio 健康 |
+
+### 7.2 前端测试分层
+
+当前 Vitest 环境是 jsdom，麦克风、AudioContext 和 WebSocket 都由 fake 或 mock 提供。
+
+- `microphone.test.ts`：权限拒绝、实际采样率、帧复制、启动失败清理、幂等停止。
+- `piano_websocket.test.ts`：连接、JSON、错误、typed-array view 和幂等关闭。
+- `Tuner.test.ts`：启动、停止、卸载、旧会话隔离、重复启动、stable/unstable/silence 和错误清理。
+- `Piano.test.ts`：启动、停止、卸载、状态转换、连接错误与远端关闭。
+
+这些测试能证明状态机按伪输入工作，不能证明 Chrome/Edge 真实权限、声卡、Web Audio 调度或网络。
+
+### 7.3 四级证据
+
+写报告时建议给每个功能标注证据级别：
+
+| 级别 | 例子 | 可以声称 |
+| --- | --- | --- |
+| L1 代码存在 | 找到实现和调用链 | 功能已编码 |
+| L2 自动测试 | pytest、Vitest、构建通过 | 固定自动场景通过 |
+| L3 运行中链路 | 启动真实服务并走实际 WebSocket | 当前进程的网络链可用 |
+| L4 实机验收 | 真实浏览器、权限、乐器、记录表 | 指定设备环境下通过 |
+
+不要用 L2 替代 L4，也不要把一次 L4 外推成所有设备和浏览器。
+
+仓库记录的 `305 passed` 是 Stage 0 快照，后续 Stage 1 快照为 `346 passed`。引用数字时要同时写日期和阶段，不能把历史数字描述成刚刚复跑。
+
+## 8. 出问题时按数据流调试
+
+### 8.1 页面一直显示静音
+
+按以下顺序查：
+
+1. 页面是否在 `localhost` 或 HTTPS 安全上下文。
+2. 麦克风权限和输入设备是否正确。
+3. `AudioContext.state` 是否为 running。
+4. 页面读取到的实际 sample rate 是多少。
+5. `onaudioprocess` 是否持续触发，每帧是否 2048 样本。
+6. 原始 RMS 是否超过 `1e-3`。
+7. WebSocket 地址是否真的指向运行中的后端。
+8. 查询参数采样率是否和 PCM 一致。
+9. 后端缓冲是否已积满 4096 样本。
+10. YIN 是返回频率还是 0.0。
+
+不要一开始就调 YIN 参数。很多`算法没识别`其实是权限、地址、静音门限或采样率问题。
+
+### 8.2 后端有结果，页面不更新
+
+检查响应：
+
+- 成功结果是否有 `silence: false`；
+- `signal_state` 是 stable 还是 unstable；
+- 静音是否带 `clear_display`；
+- JSON 字段类型是否符合前端联合类型；
+- 回调是否被 lifecycle version 或对象身份过滤；
+- store 是保留最近 stable，还是已经 reset。
+
+如果结果持续为 unstable，先看稳定器的`同弦或同 MIDI 数量`与 cents 跨度，不要只盯 UI。
+
+### 8.3 音名对但调音方向不对
+
+用一个已知频率手算：
+
+```text
+cents = 1200 × log2(actual / target)
+```
+
+实际频率高于目标必须为正并显示 sharp，低于目标必须为负并显示 flat。再检查目标弦是否被最近距离匹配到了另一根弦。
+
+### 8.4 停止后麦克风灯还亮
+
+逐项确认：
+
+- 所有 MediaStream track 已 `stop()`；
+- ScriptProcessor 回调已清空；
+- 节点已 disconnect；
+- AudioContext 已 close；
+- socket 的重连计时器是否仍可能触发；
+- 旧会话回调是否能进入新会话。
+
+### 8.5 评估结果不可信
+
+先查 `summary.json`：
+
+- `manifest_sha256`；
+- algorithm ID；
+- split；
+- source_kind；
+- 样本数和错误数；
+- 音频准备配置；
+- 顶层指标是否因混合来源被抑制。
+
+再查 `predictions.csv` 的 `error_stage`、拒识和耗时。最后看混淆矩阵。不要只复制 summary 中最好看的一个数字。
+
+### 8.6 环境或设备诊断
+
+显式执行：
+
+```powershell
+cd Backend
+python scripts/check_environment.py
+python scripts/list_audio_devices.py
+```
+
+诊断脚本故意不参与 pytest 收集。否则测试发现阶段就可能加载 PyTorch DLL 或访问 PortAudio，使业务测试在没有相关硬件时无法运行。
+
+## 9. 从空目录重建的学习路线
+
+每一步都先做一个可观察的小闭环，再进入下一步。
+
+### 里程碑 0：只写音乐数学
+
+实现频率、MIDI、音名、标准频率和 cents。用 A4=440、A3=220、A5=880 和正负 cents 写单元测试。
+
+完成标志：不接音频也能解释一个频率。
+
+### 里程碑 1：用合成正弦跑通 YIN
+
+生成 110、220、440 Hz 正弦，加入少量噪声，验证中位数输出与静音行为。把预处理与检测分成两个模块。
+
+完成标志：固定数组能得到频率，非法和静音输入不会让服务崩溃。
+
+### 里程碑 2：实现吉他业务层
+
+建立六根目标弦，按绝对 cents 匹配最近目标，输出弦号、目标频率、偏高、偏低和调准状态。再加入 Drop D 与自定义目标测试。
+
+完成标志：同一检测频率在不同目标调弦下可以匹配不同弦，但 YIN 输出不变。
+
+### 里程碑 3：实现缓冲与 WebSocket
+
+先给 `AudioBuffer` 写窗口和 hop 测试，再给每个连接创建独立的 tuner、buffer 和 stabilizer。固定二进制格式和错误语义。
+
+完成标志：TestClient 用分块 PCM 能获得连续 JSON，不同连接互不污染。
+
+### 里程碑 4：实现稳定器
+
+先用纯结果序列测试，不接真实音频。覆盖稳定、波动、间隔重置、滞回、短静音和长静音。
+
+完成标志：固定输入序列对应固定 UI 状态。
+
+### 里程碑 5：接浏览器麦克风
+
+实现资源对象，再实现页面会话。先保证权限拒绝和停止能清理，最后才接显示组件。实际采样率必须由麦克风层返回。
+
+完成标志：fake 资源测试通过，运行中浏览器也能停止并熄灭麦克风占用。
+
+### 里程碑 6：复用单音链做钢琴
+
+不要复制 YIN。复用通用 `NoteInfo`，添加 MIDI 21-108 约束、钢琴稳定器和 88 键纯展示组件。
+
+完成标志：A0、A4、C8 边界有自动测试，stable 才更新键盘。
+
+### 里程碑 7：建立评估框架
+
+先定义严格清单和 `Prediction`，再写音频准备、评估器注册、指标与结果发布。合成 fixture 只做工具链 smoke。
+
+完成标志：同一清单产生可追溯 SHA 和三文件，错误、回滚与空分母有测试。
+
+### 里程碑 8：做真实设备验收
+
+自动测试通过后，再按验收协议记录浏览器、设备、采样率、启动停止和低中高音区。实测显示 cents 是声源、调律、房间、采集和检测的端到端偏差，不是隔离后的检测器误差。
+
+完成标志：表格有真实观察值和失败证据，不能先填`通过`再补数据。
+
+## 10. 后续功能应该怎样接
+
+本节是建议设计，不是当前实现。
+
+### 10.1 24 类大/小三和弦
+
+不要把和弦塞进 `PitchDetector.detect()`。建议建立并行流水线：
+
+```mermaid
+flowchart LR
+    A["PCM 窗口"] --> B["静音与信号质量"]
+    B --> C["STFT 频谱"]
+    C --> D["12 维色度特征"]
+    D --> E["归一化与调音偏移处理"]
+    E --> F["24 类大/小三和弦模板或基线模型"]
+    F --> G["最佳类别、次佳类别、置信度"]
+    G --> H["拒识规则"]
+    H --> I["和弦窗口投票与滞回"]
+    I --> J["Chord REST/WS"]
+```
+
+实现顺序：
+
+1. 固定 12 个大三和弦和 12 个小三和弦标签。
+2. 明确转位是否归为同一类。
+3. 明确 no-chord、静音、弱信号和未知和弦怎样拒识。
+4. 用合成夹具验证特征和标签旋转。
+5. 输出最佳类别、置信度和候选，不只输出字符串。
+6. 注册 chord-only 评估器，沿用现有清单和三文件形状。
+7. 加独立 WebSocket 和前端 store。
+8. 最后用公开和真实样本评估。
+
+置信度不能只用`最大相似度`。还应考虑最佳和次佳分差、信号能量和特征集中度，否则所有噪声都会被强行分进 24 类之一。
+
+### 10.2 和弦实时页面
+
+前端可复用`最后 stable 结果 + 当前信号质量`模型，但不应复制第三套完整会话代码。先抽取：
+
+- 统一 WebSocket URL 构造；
+- 麦克风与生命周期版本；
+- socket 对象身份；
+- 错误和停止清理；
+- 运行时协议校验。
+
+和弦页面展示：
+
+- 最后稳定和弦；
+- 当前置信度；
+- 当前候选；
+- stable、unstable、silence；
+- 连接与重连状态。
+
+后端负责投票、阈值和滞回，前端负责呈现。不要让两端各自决定`什么时候算稳定`。
+
+### 10.3 和弦练习、评分与历史
+
+先写纯状态机，再接 UI 和持久化：
+
+```mermaid
+stateDiagram-v2
+    [*] --> idle
+    idle --> countdown: 开始练习
+    countdown --> listening: 倒计时结束
+    listening --> holding: 稳定命中目标
+    holding --> listening: 稳定中断
+    holding --> next: 持续时间满足
+    listening --> next: 超时或跳过
+    next --> listening: 还有目标
+    next --> completed: 全部完成
+    completed --> idle: 重新开始
+```
+
+评分规则必须能解释并能自动测试，例如：
+
+- 目标总数；
+- 稳定命中数；
+- 首次稳定命中的耗时；
+- 错误稳定和弦次数；
+- 超时次数；
+- 容许的中断长度。
+
+数据库或本地存储方案尚未确定。在存储前先定义一条练习记录的 schema、版本和隐私边界，避免 UI 写完后才发现历史数据无法迁移。
+
+## 11. 当前技术债和事实边界
+
+以下项目容易在演示或扩展时踩坑：
+
+1. 页面硬编码 `ws://localhost:8000`，未支持动态主机、局域网设备和 HTTPS/WSS。
+2. 后端 CORS 是允许所有来源的开发配置。
+3. 浏览器仍使用已废弃的 `ScriptProcessorNode`。
+4. 吉他重连计时器无法取消，存在停止后重新连接的静态代码风险，尚未动态复现。
+5. 钢琴 WS 二进制发送没有像吉他那样显式指定 little-endian。
+6. 吉他与钢琴的非法字节、兜底错误和稳定器间隔语义不一致。
+7. 一个超大 WS 数据包最多触发一次分析，不能追赶其中的多个 hop。
+8. 实时路径不重采样，调用方必须声明真实采样率。
+9. YIN 没有置信度或 voiced probability，异常统一变成无音高。
+10. REST 在异步端点中执行同步 CPU 分析。
+11. `/api/tuning/health` 只证明路由能响应，不证明检测器、依赖或设备健康。
+12. `AudioRecorder` 属于本机辅助，不在浏览器产品路径，但包级导入仍会带来 `sounddevice` 耦合。
+13. 前端 Axios 包装器和 ECharts 当前没有进入主要产品链，可能是遗留依赖。
+14. Python 依赖没有完成 Python 3.11 空环境锁定验证，可选 PyTorch DLL 问题仍在。
+15. 前端依赖审计和超大 chunk 警告仍未解决。
+16. 现有评估输出目录没有跨进程发布锁。
+17. 仓库没有 public/real 数据集和对应量化结果。
+18. 钢琴真实乐器验收仍是未执行模板。
+19. 当前没有和弦算法、和弦 API、和弦页面、练习、评分或历史。
+
+## 12. 初学者可以动手回答的十个问题
+
+读完代码后，不看本文尝试回答：
+
+1. 为什么静音门限必须放在归一化前？
+2. 浏览器传错采样率时，检测频率会怎样变化？
+3. Drop D 为什么不需要修改 YIN？
+4. stable 为什么不能等同于 correct？
+5. 为什么短静音保留最近结果，长静音才清屏？
+6. REST 和 WebSocket 为什么需要不同的状态管理？
+7. `lifecycleVersion` 防住了哪两类异步竞态？
+8. 为什么 synthetic 指标不能和 real 指标求一个总平均？
+9. 为什么和弦识别不能建立在单个主频上？
+10. 为什么三个结果文件的逐文件原子替换仍不是断电场景下的整体事务？
+
+如果这十个问题都能结合具体文件回答，你已经掌握了 SmartTuner 当前实现的骨架。下一步不应是继续背类名，而是挑一条数据流，用测试和日志亲自走一遍。

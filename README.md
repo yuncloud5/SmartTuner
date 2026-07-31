@@ -4,7 +4,7 @@
 
 SmartTuner 是一个面向吉他与钢琴学习者的网页端音频分析系统。当前代码已提供吉他实时调音和钢琴单音识别；和弦识别、和弦练习与量化评估仍属于后续目标。
 
-详细阶段规划见 [PROJECT_PLAN.md](PROJECT_PLAN.md)。
+第一次阅读代码时，先看 [SmartTuner 从零实现导读](docs/IMPLEMENTATION_GUIDE.md)；阶段范围与验收条件见 [PROJECT_PLAN.md](PROJECT_PLAN.md)。
 
 ## 当前基线
 
@@ -97,6 +97,9 @@ SmartTuner/
 │   └── requirements.txt
 ├── experiments/
 │   └── README.md          # 评估契约；生成音频/结果不跟踪
+├── docs/
+│   ├── IMPLEMENTATION_GUIDE.md  # 从音频输入到界面输出的逐功能实现导读
+│   └── acceptance/              # 真实设备验收协议
 ├── Frontend/
 │   ├── src/
 │   │   ├── api/           # HTTP / WebSocket 客户端
