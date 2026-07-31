@@ -9,6 +9,7 @@ import numpy as np
 from scipy.signal import resample_poly
 import soundfile as sf
 
+from app.evaluation.errors import AudioLoadError
 from app.evaluation.manifest import ManifestRow
 
 RESAMPLE_METHOD = "scipy.signal.resample_poly-polyphase"
@@ -28,9 +29,14 @@ def load_audio(
     if target_sample_rate <= 0:
         raise ValueError("target_sample_rate must be > 0")
     audio_path = (Path(manifest_path).resolve().parent / row.audio_path).resolve()
-    audio, source_sample_rate = sf.read(
-        audio_path, dtype="float32", always_2d=True
-    )
+    try:
+        audio, source_sample_rate = sf.read(
+            audio_path, dtype="float32", always_2d=True
+        )
+    except (OSError, RuntimeError, ValueError) as error:
+        raise AudioLoadError(
+            f"cannot decode sample {row.sample_id!r}: {error}"
+        ) from error
     mono = np.mean(audio, axis=1, dtype=np.float64)
 
     start = (
@@ -42,19 +48,24 @@ def load_audio(
     if row.duration_seconds is not None:
         stop = start + int(round(row.duration_seconds * source_sample_rate))
     if start >= len(mono) or stop > len(mono):
-        raise ValueError(
+        raise AudioLoadError(
             f"clip bounds exceed audio duration for sample {row.sample_id!r}"
         )
     mono = mono[start:stop]
     if mono.size == 0:
-        raise ValueError(f"clip is empty for sample {row.sample_id!r}")
+        raise AudioLoadError(f"clip is empty for sample {row.sample_id!r}")
 
     if source_sample_rate != target_sample_rate:
         divisor = math.gcd(source_sample_rate, target_sample_rate)
-        mono = resample_poly(
-            mono,
-            up=target_sample_rate // divisor,
-            down=source_sample_rate // divisor,
-            padtype="constant",
-        )
+        try:
+            mono = resample_poly(
+                mono,
+                up=target_sample_rate // divisor,
+                down=source_sample_rate // divisor,
+                padtype="constant",
+            )
+        except (ValueError, RuntimeError) as error:
+            raise AudioLoadError(
+                f"cannot resample sample {row.sample_id!r}: {error}"
+            ) from error
     return np.ascontiguousarray(mono, dtype=np.float32)

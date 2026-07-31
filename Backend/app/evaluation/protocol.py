@@ -17,8 +17,9 @@ class Prediction:
     recognized: bool
     correct: bool
     cents_error: float | None
-    processing_time_ms: float
+    processing_time_ms: float | None
     error_reason: str
+    error_stage: str
 
 
 class Evaluator(Protocol):

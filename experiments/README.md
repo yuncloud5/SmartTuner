@@ -6,7 +6,7 @@
 
 ## 清单契约
 
-清单是 UTF-8 CSV。当前严格模式为 `smarttuner-evaluation-manifest-v1`：表头必须按以下顺序完整出现，不能缺列、增列或重排；加载器不会猜测或修复错误。
+清单是 UTF-8 CSV。当前严格模式为 `smarttuner-evaluation-manifest-v1`：表头必须按以下顺序完整出现，不能缺列、增列或重排；CSV 使用 strict 模式解析，加载器不会猜测、裁剪或修复错误。除自由文本 `notes` 会原样保留外，所有受 schema 控制的字段若含首尾空白都会被拒绝。
 
 | 字段 | 规则 |
 | --- | --- |
@@ -29,7 +29,9 @@
 sample_id,task,instrument,split,source_kind,group_id,audio_path,label,offset_seconds,duration_seconds,source_url,license,performer_id,instrument_id,notes
 ```
 
-加载器拒绝重复 `sample_id`、不存在/绝对/越界的音频路径、非法枚举、非规范钢琴标签、负 clip 边界、非正时长、公共样本缺 URL/许可证，以及任何跨 split 的 `group_id`。清单全量通过后才选择 CLI 请求的 split，因此未选中的 split 泄漏也不会被忽略。
+加载器只读取清单字节一次，并对同一份不可变字节同时做 UTF-8 解码、严格 CSV 解析和 SHA-256；运行期间原路径被修改不会改变本次摘要的清单身份。加载器拒绝错误引号、非法 UTF-8、重复 `sample_id`、不存在/绝对/越界的音频路径、非法枚举、非规范钢琴标签、非有限或负 clip 边界、非正时长、公共样本缺 URL/许可证，以及任何跨 split 的 `group_id`。清单全量通过后才选择 CLI 请求的 split，因此未选中的 split 泄漏也不会被忽略。
+
+一次 CLI 所选 split 必须只对应一个 `(task, instrument)` 评估器对；混合单音/和弦或混合乐器会明确失败，防止算法标识与混淆矩阵空间含糊。Stage 2 仍可注册 `chord` 评估器并运行 chord-only 清单，不需要改变清单或输出形状。
 
 ## 可复现命令
 
@@ -42,7 +44,7 @@ python scripts/generate_synthetic_piano_fixture.py --output ..\experiments\gener
 python scripts/evaluate_manifest.py --manifest ..\experiments\generated\synthetic-piano-v1\manifest.csv --split test --output ..\experiments\results\synthetic-piano-v1 --sample-rate 16000
 ```
 
-生成器固定使用 16 kHz、1.5 秒、确定性加法合成与淡入淡出，覆盖 A0、A4、C8 和多个八度；全部行标记 `source_kind=synthetic`。输出目录必须是新目录。评估器同样拒绝已有结果目录；只有显式加入 `--overwrite` 才会替换 `predictions.csv`、`summary.json` 和 `confusion_matrix.csv` 三个已知文件，其他调用者文件保持不动。替换前会先检查全部三个目标都是普通文件，避免部分删除。`.`、`..`、当前目录、工作区根目录、用户主目录和卷根目录不能作为结果目标。
+生成器固定使用 16 kHz、1.5 秒、确定性加法合成与淡入淡出，覆盖 A0、A4、C8 和多个八度；全部行标记 `source_kind=synthetic`。输出目录必须是新目录。评估器同样拒绝已有结果目录；只有显式加入 `--overwrite` 才会以支持回滚的流程替换 `predictions.csv`、`summary.json` 和 `confusion_matrix.csv` 三个已知文件，其他调用者文件保持不动。它会先完成全部样本评估和内存序列化，再写同目录临时文件；旧结果先复制并 fsync 到唯一备份，原目标仍在位，随后才逐文件原子替换。评估、序列化、临时写入或替换失败会尝试回滚为原来的完整三文件集合，且不递归删除调用者内容；若恢复本身失败，会保留仍可恢复的备份并在错误中给出精确路径。该流程是**可回滚发布**，不是跨进程崩溃或断电情形下“三文件整体原子”的承诺。`.`、`..`、当前目录、工作区根目录、用户主目录和卷根目录不能作为结果目标；计划时不存在但发布前被其他进程创建的目录，在未给 `--overwrite` 时也会拒绝。
 
 ## 音频准备
 
@@ -57,14 +59,16 @@ python scripts/evaluate_manifest.py --manifest ..\experiments\generated\syntheti
 - `recognized_only_accuracy = correct / recognized`。
 - `mean_absolute_cents_error` 只取分类正确样本的绝对音分误差均值。
 - `macro_f1` 对所选期望行中实际出现的规范标签排序后逐类计算再取非加权平均；拒识产生假阴性，但 `<reject>` 不是评分类别。
-- `p95_processing_time_ms` 是产品识别调用耗时的线性插值 95 百分位，不包含文件读取。
+- `p95_processing_time_ms` 是实际调用评估器的线性插值 95 百分位，不包含文件读取；音频加载失败的 `processing_time_ms` 为 `null`，不会以伪造的 0 ms 拉低 P95。若没有任何评估器调用，P95 为 `null`。
 - 任何空分母都写 JSON `null`，不写 0。
+
+逐样本 `error_stage` 区分声明为可恢复的 `audio_load` / `prediction` 错误；普通拒识只有 `error_reason=unrecognized`，不计为框架错误。未知的 `TypeError`、`AttributeError` 等程序错误不会被吞掉，而是中止运行并保留既有结果。若运行完成但含声明的样本错误，三类结果仍会写出供检查，CLI 返回码为 `1`；无样本错误时返回 `0`。
 
 ## 结果布局
 
 ```text
 results/<run-name>/
-├── predictions.csv       # 样本/来源字段、期望/预测标签与 MIDI、状态、音分、耗时、原因
+├── predictions.csv       # 样本/来源、期望/预测、状态、音分、可空耗时、原因与错误阶段
 ├── summary.json          # 版本、算法、清单 SHA-256、配置、计数和隔离分组指标
 └── confusion_matrix.csv  # source_kind + 期望标签行，规范标签列 + <reject>
 ```

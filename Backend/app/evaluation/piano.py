@@ -7,6 +7,7 @@ from typing import Any
 
 import numpy as np
 
+from app.evaluation.errors import RecoverablePredictionError
 from app.evaluation.protocol import Prediction
 from app.music.note_converter import midi_to_note_name, note_name_to_midi
 from app.piano.recognizer import PianoRecognizer
@@ -32,7 +33,7 @@ class PianoEvaluator:
         started = perf_counter()
         try:
             result = self._recognizer.process(audio)
-        except Exception as error:
+        except RecoverablePredictionError as error:
             elapsed = (perf_counter() - started) * 1000.0
             return Prediction(
                 expected_label=expected_label,
@@ -44,6 +45,7 @@ class PianoEvaluator:
                 cents_error=None,
                 processing_time_ms=elapsed,
                 error_reason=f"{type(error).__name__}: {error}",
+                error_stage=error.stage,
             )
         elapsed = (perf_counter() - started) * 1000.0
         if result is None:
@@ -57,6 +59,7 @@ class PianoEvaluator:
                 cents_error=None,
                 processing_time_ms=elapsed,
                 error_reason="unrecognized",
+                error_stage="",
             )
         return Prediction(
             expected_label=expected_label,
@@ -68,4 +71,5 @@ class PianoEvaluator:
             cents_error=float(result.cents_error),
             processing_time_ms=elapsed,
             error_reason="",
+            error_stage="",
         )

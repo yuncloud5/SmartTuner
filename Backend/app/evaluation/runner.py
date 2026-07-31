@@ -1,19 +1,24 @@
-"""Manifest orchestration and stable result artifact writing."""
+"""Manifest orchestration and transactional result artifact publication."""
 
 from __future__ import annotations
 
 import csv
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
+import io
 import json
+import os
 from pathlib import Path
+import shutil
+from time import perf_counter
 from typing import Any
+import uuid
 
 from app.evaluation.audio import RESAMPLE_METHOD, load_audio
+from app.evaluation.errors import AudioLoadError, RecoverablePredictionError
 from app.evaluation.manifest import (
     MANIFEST_SCHEMA_VERSION,
     ManifestRow,
-    load_manifest,
-    manifest_sha256,
+    load_manifest_snapshot,
 )
 from app.evaluation.metrics import classification_metrics
 from app.evaluation.protocol import Prediction
@@ -51,7 +56,24 @@ PREDICTION_FIELDS = (
     "cents_error",
     "processing_time_ms",
     "error_reason",
+    "error_stage",
 )
+
+
+class MixedEvaluatorSelectionError(ValueError):
+    """Raised when one selected split would require multiple evaluators."""
+
+
+class ArtifactRollbackError(RuntimeError):
+    """Raised when publication fails and filesystem rollback is incomplete."""
+
+
+@dataclass(frozen=True)
+class _OutputPlan:
+    directory: Path
+    overwrite: bool
+    existed: bool
+    directory_identity: tuple[int, int] | None
 
 
 def _validated_output_path(output_path: str | Path) -> Path:
@@ -69,28 +91,40 @@ def _validated_output_path(output_path: str | Path) -> Path:
     return resolved
 
 
-def _prepare_output_directory(
+def _validate_known_targets(output: Path) -> None:
+    for name in GENERATED_RESULT_FILES:
+        generated = output / name
+        if generated.is_symlink() or (
+            generated.exists() and not generated.is_file()
+        ):
+            raise ValueError(
+                f"refusing to replace non-regular generated path: {generated}"
+            )
+
+
+def _plan_output_directory(
     output_path: str | Path, overwrite: bool
-) -> Path:
+) -> _OutputPlan:
     output = _validated_output_path(output_path)
-    if output.exists() and not output.is_dir():
+    existed = output.exists()
+    if existed and not output.is_dir():
         raise ValueError(f"output exists and is not a directory: {output}")
-    if output.exists() and not overwrite:
+    if existed and not overwrite:
         raise FileExistsError(
             f"result directory already exists: {output}; pass --overwrite"
         )
-    output.mkdir(parents=True, exist_ok=True)
-    if overwrite:
-        generated_paths = [output / name for name in GENERATED_RESULT_FILES]
-        for generated in generated_paths:
-            if generated.exists() and not generated.is_file():
-                raise ValueError(
-                    f"refusing to replace non-file generated path: {generated}"
-                )
-        for generated in generated_paths:
-            if generated.exists():
-                generated.unlink()
-    return output
+    if existed:
+        _validate_known_targets(output)
+    identity = None
+    if existed:
+        stat = output.stat()
+        identity = (stat.st_dev, stat.st_ino)
+    return _OutputPlan(
+        directory=output,
+        overwrite=overwrite,
+        existed=existed,
+        directory_identity=identity,
+    )
 
 
 def _prediction_row(row: ManifestRow, prediction: Prediction) -> dict[str, Any]:
@@ -99,7 +133,11 @@ def _prediction_row(row: ManifestRow, prediction: Prediction) -> dict[str, Any]:
     return result
 
 
-def _error_prediction(row: ManifestRow, error: Exception) -> Prediction:
+def _sample_error_prediction(
+    row: ManifestRow,
+    error: AudioLoadError | RecoverablePredictionError,
+    processing_time_ms: float | None,
+) -> Prediction:
     from app.music.note_converter import note_name_to_midi
 
     expected_midi = (
@@ -113,8 +151,9 @@ def _error_prediction(row: ManifestRow, error: Exception) -> Prediction:
         recognized=False,
         correct=False,
         cents_error=None,
-        processing_time_ms=0.0,
-        error_reason=f"audio_error: {type(error).__name__}: {error}",
+        processing_time_ms=processing_time_ms,
+        error_reason=f"{type(error).__name__}: {error}",
+        error_stage=error.stage,
     )
 
 
@@ -148,52 +187,216 @@ def _metrics_by_evidence(
     }
 
 
-def _write_predictions(
-    output: Path, prediction_rows: list[dict[str, Any]]
-) -> None:
-    with (output / "predictions.csv").open(
-        "w", encoding="utf-8", newline=""
-    ) as handle:
-        writer = csv.DictWriter(handle, fieldnames=PREDICTION_FIELDS)
-        writer.writeheader()
-        writer.writerows(prediction_rows)
+def _serialize_predictions(
+    prediction_rows: list[dict[str, Any]],
+) -> bytes:
+    buffer = io.StringIO(newline="")
+    writer = csv.DictWriter(
+        buffer,
+        fieldnames=PREDICTION_FIELDS,
+        lineterminator="\n",
+    )
+    writer.writeheader()
+    writer.writerows(prediction_rows)
+    return buffer.getvalue().encode("utf-8")
 
 
-def _write_confusion_matrix(
-    output: Path,
+def _serialize_confusion_matrix(
     prediction_rows: list[dict[str, Any]],
     canonical_labels: tuple[str, ...],
-) -> None:
+) -> bytes:
     fieldnames = ["source_kind", "expected_label", *canonical_labels, "<reject>"]
-    with (output / "confusion_matrix.csv").open(
-        "w", encoding="utf-8", newline=""
-    ) as handle:
-        writer = csv.DictWriter(handle, fieldnames=fieldnames)
-        writer.writeheader()
-        for source_kind in sorted(
-            {str(record["source_kind"]) for record in prediction_rows}
+    buffer = io.StringIO(newline="")
+    writer = csv.DictWriter(
+        buffer,
+        fieldnames=fieldnames,
+        lineterminator="\n",
+    )
+    writer.writeheader()
+    for source_kind in sorted(
+        {str(record["source_kind"]) for record in prediction_rows}
+    ):
+        source_records = [
+            record
+            for record in prediction_rows
+            if record["source_kind"] == source_kind
+        ]
+        for expected_label in sorted(
+            {str(record["expected_label"]) for record in source_records}
         ):
-            source_records = [
-                record
-                for record in prediction_rows
-                if record["source_kind"] == source_kind
-            ]
-            for expected_label in sorted(
-                {str(record["expected_label"]) for record in source_records}
-            ):
-                matrix_row: dict[str, Any] = {
-                    "source_kind": source_kind,
-                    "expected_label": expected_label,
-                    **{label: 0 for label in canonical_labels},
-                    "<reject>": 0,
-                }
-                for record in source_records:
-                    if record["expected_label"] != expected_label:
-                        continue
-                    predicted = str(record["predicted_label"])
-                    column = predicted if predicted in canonical_labels else "<reject>"
-                    matrix_row[column] += 1
-                writer.writerow(matrix_row)
+            matrix_row: dict[str, Any] = {
+                "source_kind": source_kind,
+                "expected_label": expected_label,
+                **{label: 0 for label in canonical_labels},
+                "<reject>": 0,
+            }
+            for record in source_records:
+                if record["expected_label"] != expected_label:
+                    continue
+                predicted = str(record["predicted_label"])
+                column = (
+                    predicted if predicted in canonical_labels else "<reject>"
+                )
+                matrix_row[column] += 1
+            writer.writerow(matrix_row)
+    return buffer.getvalue().encode("utf-8")
+
+
+def _serialize_artifacts(
+    prediction_rows: list[dict[str, Any]],
+    summary: dict[str, Any],
+    canonical_labels: tuple[str, ...],
+) -> dict[str, bytes]:
+    """Serialize every artifact before the output directory is mutated."""
+    summary_bytes = (
+        json.dumps(
+            summary,
+            ensure_ascii=False,
+            indent=2,
+            allow_nan=False,
+        )
+        + "\n"
+    ).encode("utf-8")
+    return {
+        "predictions.csv": _serialize_predictions(prediction_rows),
+        "summary.json": summary_bytes,
+        "confusion_matrix.csv": _serialize_confusion_matrix(
+            prediction_rows, canonical_labels
+        ),
+    }
+
+
+def _write_temp_file(path: Path, content: bytes) -> None:
+    with path.open("xb") as handle:
+        handle.write(content)
+        handle.flush()
+        os.fsync(handle.fileno())
+
+
+def _atomic_replace(source: Path, destination: Path) -> None:
+    os.replace(source, destination)
+
+
+def _copy_backup(source: Path, destination: Path) -> None:
+    """Copy and fsync an old result before any destination is replaced."""
+    with source.open("rb") as source_handle:
+        with destination.open("xb") as destination_handle:
+            shutil.copyfileobj(source_handle, destination_handle)
+            destination_handle.flush()
+            os.fsync(destination_handle.fileno())
+
+
+def _restore_backup(source: Path, destination: Path) -> None:
+    os.replace(source, destination)
+
+
+def _remove_owned_file(path: Path, errors: list[Exception]) -> None:
+    try:
+        path.unlink(missing_ok=True)
+    except OSError as error:
+        errors.append(error)
+
+
+def _publish_artifacts(
+    plan: _OutputPlan,
+    artifacts: dict[str, bytes],
+) -> None:
+    """Publish known files with in-process rollback; not crash-atomic as a set."""
+    if tuple(artifacts) != GENERATED_RESULT_FILES:
+        raise ValueError("artifact registry does not match generated result files")
+
+    output = plan.directory
+    created_output = False
+    token = uuid.uuid4().hex
+    temporary = {
+        name: output / f".{name}.tmp-{token}"
+        for name in GENERATED_RESULT_FILES
+    }
+    backups = {
+        name: output / f".{name}.bak-{token}"
+        for name in GENERATED_RESULT_FILES
+    }
+    backed_up: list[str] = []
+    published: list[str] = []
+
+    try:
+        if plan.existed and not output.exists():
+            raise FileNotFoundError(
+                f"output disappeared after output planning: {output}"
+            )
+        if plan.existed:
+            stat = output.stat()
+            current_identity = (stat.st_dev, stat.st_ino)
+            if current_identity != plan.directory_identity:
+                raise RuntimeError(
+                    f"output changed identity after output planning: {output}"
+                )
+        if (
+            not plan.existed
+            and output.exists()
+            and not plan.overwrite
+        ):
+            raise FileExistsError(
+                f"output was created after output planning: {output}"
+            )
+        if not output.exists():
+            output.mkdir(parents=True, exist_ok=False)
+            created_output = True
+        elif not output.is_dir():
+            raise ValueError(f"output is no longer a directory: {output}")
+        _validate_known_targets(output)
+
+        for name in GENERATED_RESULT_FILES:
+            _write_temp_file(temporary[name], artifacts[name])
+
+        for name in GENERATED_RESULT_FILES:
+            destination = output / name
+            if destination.exists():
+                _copy_backup(destination, backups[name])
+                backed_up.append(name)
+
+        for name in GENERATED_RESULT_FILES:
+            _atomic_replace(temporary[name], output / name)
+            published.append(name)
+    except Exception as publication_error:
+        rollback_errors: list[Exception] = []
+        preserved_backups: set[str] = set()
+        for name in reversed(published):
+            if name in backed_up:
+                try:
+                    _restore_backup(backups[name], output / name)
+                except OSError as error:
+                    preserved_backups.add(name)
+                    rollback_errors.append(
+                        OSError(
+                            f"failed to restore backup {backups[name]}: {error}"
+                        )
+                    )
+            else:
+                _remove_owned_file(output / name, rollback_errors)
+        for path in temporary.values():
+            _remove_owned_file(path, rollback_errors)
+        for name, path in backups.items():
+            if name not in preserved_backups and path.exists():
+                _remove_owned_file(path, rollback_errors)
+        if created_output:
+            try:
+                output.rmdir()
+            except OSError as error:
+                rollback_errors.append(error)
+        if rollback_errors:
+            details = "; ".join(str(error) for error in rollback_errors)
+            raise ArtifactRollbackError(
+                f"artifact publication failed and rollback was incomplete: {details}"
+            ) from publication_error
+        raise
+
+    cleanup_errors: list[Exception] = []
+    for path in backups.values():
+        _remove_owned_file(path, cleanup_errors)
+    if cleanup_errors:
+        details = "; ".join(str(error) for error in cleanup_errors)
+        raise OSError(f"new artifacts published but backup cleanup failed: {details}")
 
 
 def evaluate_manifest(
@@ -204,38 +407,50 @@ def evaluate_manifest(
     overwrite: bool = False,
     registry: EvaluatorRegistry | None = None,
 ) -> dict[str, Any]:
-    """Evaluate one split and write the three versioned result artifacts."""
+    """Evaluate one homogeneous split and transactionally publish artifacts."""
     if sample_rate <= 0:
         raise ValueError("sample_rate must be > 0")
-    manifest = Path(manifest_path).resolve()
-    rows = load_manifest(manifest)
-    selected_rows = [row for row in rows if row.split == split]
+    snapshot = load_manifest_snapshot(manifest_path)
+    selected_rows = [row for row in snapshot.rows if row.split == split]
     if not selected_rows:
         raise ValueError(f"manifest has no rows for split {split!r}")
 
-    evaluator_registry = registry or EvaluatorRegistry()
-    evaluators: dict[tuple[str, str], Any] = {}
-    canonical_labels: list[str] = []
-    algorithm_identifiers: set[str] = set()
-    for row in selected_rows:
-        key = (row.task, row.instrument)
-        if key not in evaluators:
-            evaluator = evaluator_registry.create(
-                row.task, row.instrument, sample_rate=sample_rate
-            )
-            evaluators[key] = evaluator
-            algorithm_identifiers.add(evaluator.algorithm_identifier)
-            canonical_labels.extend(evaluator.canonical_labels)
+    evaluator_pairs = sorted(
+        {(row.task, row.instrument) for row in selected_rows}
+    )
+    if len(evaluator_pairs) != 1:
+        formatted = ", ".join(
+            f"{task}/{instrument}" for task, instrument in evaluator_pairs
+        )
+        raise MixedEvaluatorSelectionError(
+            "selected split mixes multiple task/instrument evaluator pairs: "
+            f"{formatted}"
+        )
 
-    output = _prepare_output_directory(output_path, overwrite)
+    task, instrument = evaluator_pairs[0]
+    evaluator = (registry or EvaluatorRegistry()).create(
+        task, instrument, sample_rate=sample_rate
+    )
+    canonical_labels = tuple(evaluator.canonical_labels)
+    plan = _plan_output_directory(output_path, overwrite)
+
     prediction_rows: list[dict[str, Any]] = []
     for row in selected_rows:
-        evaluator = evaluators[(row.task, row.instrument)]
         try:
-            audio = load_audio(row, manifest, target_sample_rate=sample_rate)
-            prediction = evaluator.predict(row.label, audio)
-        except Exception as error:
-            prediction = _error_prediction(row, error)
+            audio = load_audio(
+                row,
+                snapshot.path,
+                target_sample_rate=sample_rate,
+            )
+        except AudioLoadError as error:
+            prediction = _sample_error_prediction(row, error, None)
+        else:
+            started = perf_counter()
+            try:
+                prediction = evaluator.predict(row.label, audio)
+            except RecoverablePredictionError as error:
+                elapsed = (perf_counter() - started) * 1000.0
+                prediction = _sample_error_prediction(row, error, elapsed)
         record = _prediction_row(row, prediction)
         record["register"] = (
             _piano_register(prediction.expected_midi)
@@ -277,12 +492,8 @@ def evaluate_manifest(
     )
     summary: dict[str, Any] = {
         "schema_version": MANIFEST_SCHEMA_VERSION,
-        "algorithm_identifier": (
-            next(iter(algorithm_identifiers))
-            if len(algorithm_identifiers) == 1
-            else sorted(algorithm_identifiers)
-        ),
-        "manifest_sha256": manifest_sha256(manifest),
+        "algorithm_identifier": evaluator.algorithm_identifier,
+        "manifest_sha256": snapshot.sha256,
         "split": split,
         "config": {
             "sample_rate": sample_rate,
@@ -300,12 +511,7 @@ def evaluate_manifest(
                 not bool(record["recognized"]) for record in prediction_rows
             ),
             "errors": sum(
-                str(record["error_reason"]).startswith("audio_error:")
-                or (
-                    bool(record["error_reason"])
-                    and record["error_reason"] != "unrecognized"
-                )
-                for record in prediction_rows
+                bool(record["error_stage"]) for record in prediction_rows
             ),
         },
         "evaluated_labels": all_labels,
@@ -321,7 +527,8 @@ def evaluate_manifest(
                 "rejects contribute false negatives and are not a scored class"
             ),
             "p95_processing_time_ms": (
-                "linear-interpolated 95th percentile recognizer processing time"
+                "linear-interpolated 95th percentile over actual evaluator "
+                "calls only; audio-load failures have null timing"
             ),
             "empty_denominator": "null",
         },
@@ -343,11 +550,10 @@ def evaluate_manifest(
             prediction_rows, "register"
         ),
     }
-    _write_predictions(output, prediction_rows)
-    _write_confusion_matrix(
-        output, prediction_rows, tuple(dict.fromkeys(canonical_labels))
+    artifacts = _serialize_artifacts(
+        prediction_rows,
+        summary,
+        canonical_labels,
     )
-    with (output / "summary.json").open("w", encoding="utf-8") as handle:
-        json.dump(summary, handle, ensure_ascii=False, indent=2, allow_nan=False)
-        handle.write("\n")
+    _publish_artifacts(plan, artifacts)
     return summary

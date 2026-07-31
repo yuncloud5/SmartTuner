@@ -37,7 +37,7 @@ def main() -> int:
         overwrite=args.overwrite,
     )
     print(json.dumps(summary, ensure_ascii=False, sort_keys=True))
-    return 0
+    return 1 if summary["sample_counts"]["errors"] else 0
 
 
 if __name__ == "__main__":

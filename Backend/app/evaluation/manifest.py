@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 from dataclasses import asdict, dataclass
 import hashlib
+import io
 import math
 from pathlib import Path
 from typing import Optional
@@ -68,9 +69,14 @@ class ManifestRow:
         return values
 
 
-def manifest_sha256(path: str | Path) -> str:
-    """Return the digest of the exact manifest bytes used for an evaluation."""
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+@dataclass(frozen=True)
+class ManifestSnapshot:
+    """Immutable bytes, digest, and rows captured by one manifest read."""
+
+    path: Path
+    raw_bytes: bytes
+    sha256: str
+    rows: tuple[ManifestRow, ...]
 
 
 def _required(value: str | None, field: str, line_number: int) -> str:
@@ -78,12 +84,15 @@ def _required(value: str | None, field: str, line_number: int) -> str:
         raise ManifestValidationError(
             f"line {line_number}: missing value for {field}"
         )
-    stripped = value.strip()
-    if not stripped:
+    if value != value.strip():
+        raise ManifestValidationError(
+            f"line {line_number}: {field} has leading/trailing whitespace"
+        )
+    if not value:
         raise ManifestValidationError(
             f"line {line_number}: {field} must not be empty"
         )
-    return stripped
+    return value
 
 
 def _optional_float(
@@ -93,11 +102,14 @@ def _optional_float(
         raise ManifestValidationError(
             f"line {line_number}: missing value for {field}"
         )
-    stripped = value.strip()
-    if not stripped:
+    if value != value.strip():
+        raise ManifestValidationError(
+            f"line {line_number}: {field} has leading/trailing whitespace"
+        )
+    if not value:
         return None
     try:
-        parsed = float(stripped)
+        parsed = float(value)
     except ValueError as error:
         raise ManifestValidationError(
             f"line {line_number}: {field} must be a number"
@@ -115,6 +127,18 @@ def _optional_float(
             f"line {line_number}: duration_seconds must be > 0"
         )
     return parsed
+
+
+def _optional_text(value: str | None, field: str, line_number: int) -> str:
+    if value is None:
+        raise ManifestValidationError(
+            f"line {line_number}: missing value for {field}"
+        )
+    if value != value.strip():
+        raise ManifestValidationError(
+            f"line {line_number}: {field} has leading/trailing whitespace"
+        )
+    return value
 
 
 def _validate_piano_label(label: str, line_number: int) -> None:
@@ -210,8 +234,8 @@ def _parse_row(
         _validate_piano_label(label, line_number)
     _resolve_audio_path(manifest_path, required["audio_path"], line_number)
 
-    source_url = (raw["source_url"] or "").strip()
-    license_name = (raw["license"] or "").strip()
+    source_url = _optional_text(raw["source_url"], "source_url", line_number)
+    license_name = _optional_text(raw["license"], "license", line_number)
     if source_kind == "public":
         if not source_url:
             raise ManifestValidationError(
@@ -239,38 +263,48 @@ def _parse_row(
         ),
         source_url=source_url,
         license=license_name,
-        performer_id=(raw["performer_id"] or "").strip(),
-        instrument_id=(raw["instrument_id"] or "").strip(),
-        notes=(raw["notes"] or "").strip(),
+        performer_id=_optional_text(
+            raw["performer_id"], "performer_id", line_number
+        ),
+        instrument_id=_optional_text(
+            raw["instrument_id"], "instrument_id", line_number
+        ),
+        notes=raw["notes"],
     )
 
 
-def load_manifest(path: str | Path) -> list[ManifestRow]:
-    """Load a strict v1 UTF-8 CSV without silently repairing any row."""
+def load_manifest_snapshot(path: str | Path) -> ManifestSnapshot:
+    """Read once, then decode, hash, and parse the same immutable bytes."""
     manifest_path = Path(path).resolve()
     if not manifest_path.is_file():
         raise ManifestValidationError(f"manifest does not exist: {manifest_path}")
 
     try:
-        handle = manifest_path.open("r", encoding="utf-8", newline="")
+        raw_bytes = manifest_path.read_bytes()
+    except OSError as error:
+        raise ManifestValidationError(
+            f"cannot read manifest: {manifest_path}: {error}"
+        ) from error
+    try:
+        decoded = raw_bytes.decode("utf-8")
     except UnicodeDecodeError as error:
         raise ManifestValidationError("manifest must be UTF-8 CSV") from error
 
     try:
-        with handle:
-            reader = csv.DictReader(handle)
-            if reader.fieldnames != list(MANIFEST_FIELDS):
-                raise ManifestValidationError(
-                    f"unsupported manifest schema; expected "
-                    f"{MANIFEST_SCHEMA_VERSION} fields in this exact order: "
-                    f"{list(MANIFEST_FIELDS)}"
-                )
-            rows = [
-                _parse_row(raw, manifest_path, line_number)
-                for line_number, raw in enumerate(reader, start=2)
-            ]
-    except UnicodeDecodeError as error:
-        raise ManifestValidationError("manifest must be UTF-8 CSV") from error
+        reader = csv.DictReader(
+            io.StringIO(decoded, newline=""),
+            strict=True,
+        )
+        if reader.fieldnames != list(MANIFEST_FIELDS):
+            raise ManifestValidationError(
+                f"unsupported manifest schema; expected "
+                f"{MANIFEST_SCHEMA_VERSION} fields in this exact order: "
+                f"{list(MANIFEST_FIELDS)}"
+            )
+        rows = [
+            _parse_row(raw, manifest_path, line_number)
+            for line_number, raw in enumerate(reader, start=2)
+        ]
     except csv.Error as error:
         raise ManifestValidationError(f"invalid CSV: {error}") from error
 
@@ -291,4 +325,14 @@ def load_manifest(path: str | Path) -> list[ManifestRow]:
                 f"split leak: group_id {row.group_id!r} appears in "
                 f"{previous_split!r} and {row.split!r}"
             )
-    return rows
+    return ManifestSnapshot(
+        path=manifest_path,
+        raw_bytes=raw_bytes,
+        sha256=hashlib.sha256(raw_bytes).hexdigest(),
+        rows=tuple(rows),
+    )
+
+
+def load_manifest(path: str | Path) -> list[ManifestRow]:
+    """Load a strict v1 UTF-8 CSV without silently repairing any row."""
+    return list(load_manifest_snapshot(path).rows)

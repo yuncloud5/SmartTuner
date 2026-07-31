@@ -49,7 +49,9 @@ def classification_metrics(records: Sequence[MetricRecord]) -> dict[str, Any]:
         if record["correct"] and record.get("cents_error") is not None
     ]
     processing_times = [
-        float(record["processing_time_ms"]) for record in records
+        float(record["processing_time_ms"])
+        for record in records
+        if record.get("processing_time_ms") is not None
     ]
     return {
         "sample_count": count,
