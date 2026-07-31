@@ -1,5 +1,6 @@
 <template>
   <div class="tuner-view">
+    <nav><RouterLink to="/">吉他调音</RouterLink> <span>｜</span> <RouterLink to="/piano">钢琴单音</RouterLink></nav>
     <h1>SmartTuner - 智能乐器调音器</h1>
 
     <div v-if="!isConnected" class="connection-status">
@@ -61,6 +62,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch, onUnmounted } from 'vue'
+import { RouterLink } from 'vue-router'
 import { useTunerStore } from '@/stores/tuner'
 import { TunerWebSocket } from '@/api/websocket'
 import { isSilenceResponse } from '@/types/tuner'
@@ -225,6 +227,9 @@ onUnmounted(() => {
   color: #2c3e50;
   font-size: 28px;
 }
+
+.tuner-view nav { margin-bottom: 20px; }
+.tuner-view nav a { color: #0369a1; text-decoration: none; font-weight: 600; }
 
 .connection-status {
   margin: 40px 0;
