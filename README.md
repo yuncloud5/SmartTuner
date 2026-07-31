@@ -64,13 +64,13 @@ SmartTuner 是一个面向吉他与钢琴学习者的网页端音频分析系统
 
 | 检查项 | 命令 | 结果 |
 | --- | --- | --- |
-| 前端完整测试 | `npm test` | `4 passed` 测试文件，`25 passed` 测试 |
-| 前端 V8 覆盖率 | `npm run test:coverage` | Statements `96.72%`、Branches `85.71%`、Functions `97.29%`、Lines `96.72%` |
-| 前端类型检查与生产构建 | `npm run build` | 通过；JavaScript chunk `1,054.63 kB`（gzip `349.31 kB`），仍有 Vite `>500 kB` 警告 |
+| 前端完整测试 | `npm test` | `4 passed` 测试文件，`27 passed` 测试 |
+| 前端 V8 覆盖率 | `npm run test:coverage` | 全量生产源码 `src/**/*.{ts,vue}`（仅排除 `src/**/*.test.ts`）：Statements `79.57%`、Branches `83.04%`、Functions `86.04%`、Lines `79.57%` |
+| 前端类型检查与生产构建 | `npm run build` | 通过；JavaScript chunk `1,054.90 kB`（gzip `349.43 kB`），仍有 Vite `>500 kB` 警告 |
 | 前端依赖审计 | `npm audit` | 退出码 `1`；`16 vulnerabilities`（2 low、2 moderate、10 high、2 critical），当前依赖链中部分问题无可用修复 |
 | 后端完整回归 | `$env:PYTHONPATH='.'; python -m pytest -q` | `305 passed, 4 warnings` |
 
-覆盖的关键交互包括：麦克风不支持/拒绝/部分启动失败与幂等清理；真实采样率及 PCM 帧复制；吉他和钢琴启动、停止与卸载；稳定、不稳定和防抖静音；后端错误、连接错误及钢琴意外远端关闭；连接中重复点击；钢琴稳定读数的音名、MIDI、频率、音分和键盘高亮。钢琴 WebSocket 客户端另有安全 JSON/错误回调、精确 typed-array view 字节和幂等关闭测试。
+覆盖的关键交互包括：麦克风不支持/拒绝/部分启动失败与幂等清理；真实采样率及 PCM 帧复制；吉他和钢琴启动、停止与卸载；吉他麦克风启动未决时卸载及旧会话回调隔离；稳定、不稳定和防抖静音；后端错误、连接错误及钢琴意外远端关闭；连接中重复点击；钢琴稳定读数的音名、MIDI、频率、音分和键盘高亮。钢琴 WebSocket 客户端另有安全 JSON/错误回调、精确 typed-array view 字节和幂等关闭测试。
 
 **Stage 1 状态：进行中。** 本轮只完成前端关键交互测试及其直接暴露的生命周期修复；钢琴真实乐器/浏览器验收与统一评估框架仍是独立任务，因此不能把 Stage 1 标记为完成。
 

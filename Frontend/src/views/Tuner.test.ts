@@ -18,6 +18,7 @@ const harness = vi.hoisted(() => ({
     sendAudio: ReturnType<typeof vi.fn>
     isConnected: ReturnType<typeof vi.fn>
     emitMessage: (data: WebSocketResponse) => void
+    emitOpen: () => void
     emitError: (event?: Event) => void
     emitClose: () => void
   }>,
@@ -75,6 +76,7 @@ vi.mock('@/api/websocket', () => ({
     onError = (callback: (event: Event) => void) => { this.errorCallback = callback }
     onClose = (callback: () => void) => { this.closeCallback = callback }
     emitMessage = (data: WebSocketResponse) => this.messageCallback?.(data)
+    emitOpen = () => this.openCallback?.()
     emitError = (event = new Event('error')) => this.errorCallback?.(event)
     emitClose = () => {
       this.connected = false
@@ -244,6 +246,50 @@ describe('Tuner view lifecycle', () => {
 
     expect(harness.sockets[0].close).toHaveBeenCalledOnce()
     expect(harness.microphones[0].stop).toHaveBeenCalledOnce()
+  })
+
+  it('does not create a session when pending microphone startup resolves after unmount', async () => {
+    harness.microphoneStart = 'pending'
+    const wrapper = mountTuner()
+
+    await wrapper.get('button').trigger('click')
+    wrapper.unmount()
+    await flushPromises()
+    expect(harness.microphones[0].stop).toHaveBeenCalledOnce()
+
+    harness.pendingStarts[0].resolve(48000)
+    await flushPromises()
+
+    expect(harness.sockets).toHaveLength(0)
+    // The first stop happens while permission is pending; the second releases
+    // resources that may have been acquired immediately before start resolved.
+    expect(harness.microphones[0].stop).toHaveBeenCalledTimes(2)
+  })
+
+  it('ignores stale callbacks from a stopped session after a later session starts', async () => {
+    const wrapper = mountTuner()
+    const store = useTunerStore()
+    await start(wrapper)
+    const staleSocket = harness.sockets[0]
+
+    await wrapper.get('button').trigger('click')
+    await flushPromises()
+    await start(wrapper)
+    const currentSocket = harness.sockets[1]
+    currentSocket.emitMessage(stableResult)
+
+    staleSocket.emitOpen()
+    staleSocket.emitMessage(unstableResult)
+    staleSocket.emitError()
+    staleSocket.emitClose()
+    await flushPromises()
+
+    expect(store.note).toBe('A4')
+    expect(store.signalState).toBe('stable')
+    expect(harness.microphones[1].stop).not.toHaveBeenCalled()
+    expect(currentSocket.close).not.toHaveBeenCalled()
+    expect(wrapper.find('.error-message').exists()).toBe(false)
+    expect(wrapper.text()).toContain('停止调音')
   })
 
   it('ignores duplicate start clicks while microphone startup is pending', async () => {

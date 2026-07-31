@@ -30,7 +30,10 @@ export default defineConfig({
     restoreMocks: true,
     coverage: {
       provider: 'v8',
-      reporter: ['text']
+      reporter: ['text'],
+      all: true,
+      include: ['src/**/*.{ts,vue}'],
+      exclude: ['src/**/*.test.ts']
     }
   }
 })
