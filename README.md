@@ -2,30 +2,50 @@
 
 ## 基于公开时序音频特征的智能乐器（吉他/钢琴）调音与和弦练习辅助系统
 
-SmartTuner 是一个面向吉他与钢琴学习者的网页端音频分析系统。项目以时序音频信号为输入，提供实时音高检测、音符识别和吉他调音分析能力，并将逐步扩展为钢琴单音识别与和弦练习辅助系统。
+SmartTuner 是一个面向吉他与钢琴学习者的网页端音频分析系统。当前代码已提供吉他实时调音和钢琴单音识别；和弦识别、和弦练习与量化评估仍属于后续目标。
 
-当前项目的详细开发路线见 [PROJECT_PLAN.md](PROJECT_PLAN.md)。
+详细阶段规划见 [PROJECT_PLAN.md](PROJECT_PLAN.md)。
 
-## 当前进度
+## 当前基线
 
-已完成：
+本项目用以下四类状态描述进度，避免把“代码存在”“测试通过”和“真实设备验收”混为一谈：
 
-- 后端音频预处理、静音判断与实时滑动缓冲区。
-- 基于 YIN 的单音音高检测。
-- 频率、MIDI 编号、音名和音分偏差的相互转换。
-- 吉他标准调弦、Drop D、Open G 预设，以及逐根弦自定义目标音符。
-- 单次音频分析 REST API 与实时调音 WebSocket API。
-- Vue 前端调音页面、音符显示、音分仪表与连接状态展示。
-- 浏览器麦克风采集、单声道 PCM 分帧与 WebSocket 实时音频发送。
-- 用户主动停止后的连接清理、前后端调音状态字段统一与原始信号静音门限。
-- 固定 hop 分析、同弦音分中值滤波、稳定性判定、调音状态滞回与静音防抖。
-- 真实吉他与浏览器的人工验收已完成，本轮未发现阻塞问题。
-- 钢琴 `A0` 至 `C8` 单音识别、稳定化实时 WebSocket 与 88 键可视化键盘。
-- 后端核心测试：277 项通过（环境测试除外）。
+- **已实现**：当前检出中存在对应产品代码。
+- **本次自动验证**：在 `2026-07-31` 的 phase 0 最终文档 diff 上重新执行了指定命令。
+- **既往人工证据**：仓库在 `2026-07-30` 记录过真实吉他与浏览器人工验收；phase 0 未重跑该验收，且旧记录没有设备和浏览器明细，因此不能视为当前实机或跨浏览器结论。
+- **未完成或未验证**：缺少实现、自动测试、量化结果或当前人工验收中的至少一项。
 
-尚待完成：
+### 已实现的功能
 
-- 基于公开音频特征的和弦识别、练习任务与历史记录。
+- 音频预处理、原始信号静音门限、YIN 单音音高检测和滑动缓冲。
+- 频率、MIDI 编号、音名、标准频率和音分偏差转换。
+- 吉他 Standard、Drop D、Open G 和逐弦自定义目标音；目标调弦只参与检测后的弦匹配。
+- 吉他单次分析 REST API、实时 WebSocket、固定 hop 分析、中值滤波、稳定性判定、状态滞回和静音防抖。
+- Vue 吉他调音页面、浏览器麦克风采集、单声道 `float32 little-endian` PCM 分帧和 WebSocket 发送。
+- 钢琴 MIDI `21-108`（`A0-C8`）单音识别、REST/WebSocket 接口、按 MIDI 音符稳定化和 88 键可视化；前端仅用稳定结果更新琴键高亮。
+
+### 尚未完成或尚未验证
+
+- 钢琴真实乐器人工验收。
+- 前端关键交互自动测试；当前 Git 跟踪文件中没有前端 `*.test.*` 或 `*.spec.*`。
+- 统一的单音/和弦评估工具和公开样本量化结果。
+- 24 类大/小三和弦识别、时序稳定、REST/WebSocket 和实时界面。
+- 和弦练习任务、评分与历史记录。
+- 从零依赖安装、Chrome/Edge 跨浏览器验收、最终论文/答辩/演示材料。
+- `dataset/` 与 `experiments/` 是后续阶段计划使用的目录，当前干净检出中并不存在。
+
+## Phase 0 验证快照（2026-07-31）
+
+当前检出使用 Python `3.12.3`、Node `22.16.0` 和 npm `10.9.2`。仓库仍建议使用 Python 3.11；本机活动 Python 环境中的 `librosa` 为 `0.11.0`，而 `Backend/requirements.txt` 要求 `<0.11`，且 `music21` 无法导入。因此，本快照不代表从空环境按依赖清单安装成功。
+
+| 检查项 | 命令 | 结果 |
+| --- | --- | --- |
+| 后端核心测试 | `$env:PYTHONPATH='.'; python -m pytest -q --ignore=tests/test_env.py` | `301 passed, 4 warnings` |
+| 后端完整测试 | `$env:PYTHONPATH='.'; python -m pytest -q` | 收集阶段受阻：`tests/test_env.py` 导入 PyTorch 时，Windows 无法加载 `nvfuser_codegen.dll`，报 `WinError 126` |
+| 前端类型检查与生产构建 | `npm run build` | 通过；生成 JavaScript chunk 约 `1,053.87 kB`，Vite 给出 `>500 kB` 警告 |
+| 前端依赖审计 | `npm ci` | 7 个漏洞（2 moderate、5 high）；phase 0 未修复 |
+
+Phase 0 的文档已经与当前代码、测试库存和已知环境状态对齐；只有在最终文档 diff 上重新运行后端核心测试与前端生产构建并保持上述结果，phase 0 才视为通过。
 
 ## 项目结构
 
@@ -33,37 +53,39 @@ SmartTuner 是一个面向吉他与钢琴学习者的网页端音频分析系统
 SmartTuner/
 ├── Backend/
 │   ├── app/
-│   │   ├── api/           # REST 与 WebSocket 接口
+│   │   ├── api/           # 吉他/钢琴 REST 与 WebSocket 接口
 │   │   ├── audio/         # 音频采集辅助与预处理
 │   │   ├── music/         # 频率、MIDI、音名转换
+│   │   ├── piano/         # 钢琴单音识别
 │   │   ├── pitch/         # 音高检测
-│   │   ├── realtime/      # 实时缓冲与调音流程编排
-│   │   ├── tuning/        # 吉他调弦判定引擎
+│   │   ├── realtime/      # 缓冲、稳定化与调音流程编排
+│   │   ├── tuning/        # 吉他目标调弦与判定
 │   │   └── main.py        # FastAPI 入口
-│   ├── tests/             # 后端单元与接口测试
+│   ├── tests/             # 后端算法、实时流程与 API 测试
 │   └── requirements.txt
 ├── Frontend/
-│   └── src/
-│       ├── api/           # HTTP / WebSocket 客户端
-│       ├── components/    # 音符与音分仪表组件
-│       ├── stores/        # Pinia 状态管理
-│       └── views/         # 调音页面
-├── dataset/               # 公开数据集或音频样本
-├── experiments/           # 特征与算法实验
+│   ├── src/
+│   │   ├── api/           # HTTP / WebSocket 客户端
+│   │   ├── audio/         # 浏览器麦克风采集
+│   │   ├── components/    # 音符、音分仪表与钢琴键盘
+│   │   ├── stores/        # Pinia 状态管理
+│   │   └── views/         # 吉他调音与钢琴单音页面
+│   ├── package.json
+│   └── package-lock.json
 ├── README.md
 └── PROJECT_PLAN.md
 ```
 
 ## 技术栈
 
-- 后端：Python 3.11、FastAPI、Uvicorn、NumPy、SciPy、librosa、sounddevice。
+- 后端：Python（仓库推荐 3.11）、FastAPI、Uvicorn、NumPy、SciPy、librosa、sounddevice。
 - 音频算法：YIN 音高检测、短时音频处理、频率—MIDI—音名映射、音分误差计算。
 - 前端：Vue 3、TypeScript、Vite、Pinia、Element Plus。
 - 通信：WebSocket 传输单声道 `float32 little-endian` PCM 音频流。
 
 ## 环境准备
 
-建议使用 Python 3.11 和 Node.js 18 或更高版本。
+建议使用 Python 3.11 和 Node.js 18 或更高版本。以下命令是仓库的安装方式，不是本次 phase 0 已完成的从零安装证明。
 
 ### 后端依赖
 
@@ -73,14 +95,14 @@ SmartTuner/
 python -m pip install -r requirements.txt
 ```
 
-如需使用 CUDA 版 PyTorch，请按 `Backend/requirements.txt` 中的官方安装说明安装与本机 CUDA 版本匹配的 PyTorch。当前 Windows 环境下完整测试可能因 PyTorch 的 CUDA 动态库加载失败而中断；这不影响已通过的核心业务测试。
+如需 CUDA 版 PyTorch，请按 `Backend/requirements.txt` 中的说明安装与本机 CUDA 版本匹配的版本。完整测试当前会在导入 PyTorch 时遇到上述 Windows 动态库错误。
 
 ### 前端依赖
 
 在 `Frontend` 目录执行：
 
 ```powershell
-npm install
+npm ci
 ```
 
 ## 启动方式
@@ -97,7 +119,8 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 - API 根信息：`http://localhost:8000/`
 - 接口文档：`http://localhost:8000/docs`
 - 健康检查：`http://localhost:8000/api/tuning/health`
-- 实时调音：`ws://localhost:8000/ws/tuner`
+- 吉他实时调音：`ws://localhost:8000/ws/tuner`
+- 钢琴实时单音：`ws://localhost:8000/ws/piano`
 
 ### 启动前端
 
@@ -106,19 +129,15 @@ cd Frontend
 npm run dev
 ```
 
-Vite 将输出本地访问地址。后端默认监听 `localhost:8000`。
-
-> 使用调音功能时，浏览器会请求麦克风权限。请使用 HTTPS 或 `localhost` 页面，并确认后端服务已启动。
+Vite 将输出本地访问地址，后端默认监听 `localhost:8000`。浏览器麦克风需要 HTTPS 或 `localhost` 安全上下文及用户授权。
 
 ## API 概览
 
-### 健康检查
+### 吉他调音
 
 `GET /api/tuning/health`
 
 返回服务状态与版本号。
-
-### 单次音频分析
 
 `POST /api/tuning/analyze`
 
@@ -132,29 +151,27 @@ Vite 将输出本地访问地址。后端默认监听 `localhost:8000`。
 }
 ```
 
-`target_notes` 可省略；省略时使用标准吉他调弦。传入时按目标序号排序，支持 `E2`、`C#4`、`Bb3` 等音名。
-
-响应包含检测频率、音名、目标弦、目标频率、音分偏差、调音状态和 MIDI 编号。
-
-### 实时调音
+`target_notes` 可省略；省略时使用标准吉他调弦。传入时按目标序号排序，支持 `E2`、`C#4`、`Bb3` 等音名。响应包含检测频率、音名、目标弦、目标频率、音分偏差、调音状态和 MIDI 编号。
 
 `WS /ws/tuner?sample_rate=16000&target_notes=["E4","B3","G3","D3","A2","D2"]`
 
-- 客户端发送：单声道 `float32 little-endian` PCM 二进制数据。
-- 服务端返回：调音 JSON 结果；无有效音高时返回 `{ "silence": true }`。
-- 前端可选择标准吉他、Drop D、Open G，或逐根设置自定义目标音符；目标调弦只影响识别后的弦匹配，不会改变音频检测门限。
+- 客户端发送单声道 `float32 little-endian` PCM 二进制数据。
+- 服务端返回调音 JSON；无有效音高时返回含 `"silence": true` 的响应。
+- `target_notes` 是 JSON 编码的查询参数。前端提供 Standard、Drop D、Open G 和逐弦自定义目标。
 
 ### 钢琴单音识别
 
 `POST /api/piano/analyze`
 
-- 请求体为 `audio`（单声道 PCM float 列表）与可选 `sample_rate`。
-- 返回最近的 `A0` 至 `C8` 键名、MIDI 编号、频率和音分误差；静音、弱信号或范围外结果返回 `422`。
+- 请求体包含 `audio`（单声道 PCM float 列表）与可选 `sample_rate`。
+- 返回 `A0-C8` 范围内最近键的音名、MIDI 编号、频率和音分误差；静音、弱信号或范围外结果返回 `422`。
 
 `WS /ws/piano?sample_rate=16000`
 
-- 客户端发送：单声道 `float32 little-endian` PCM 二进制数据。
-- 服务端返回：`signal_state` 为 `stable`、`unstable` 或 `silence`；仅稳定结果应更新键盘高亮。
+- 客户端发送单声道 `float32 little-endian` PCM 二进制数据。
+- 服务端返回的 `signal_state` 为 `stable`、`unstable` 或 `silence`；仅稳定结果用于更新琴键高亮。
+
+当前没有和弦识别或练习 API。
 
 ## 测试与构建
 
@@ -166,8 +183,6 @@ $env:PYTHONPATH='.'
 python -m pytest -q --ignore=tests/test_env.py
 ```
 
-当前结果以本地测试输出为准（环境测试除外）。
-
 前端生产构建：
 
 ```powershell
@@ -175,9 +190,4 @@ cd Frontend
 npm run build
 ```
 
-## 后续工作
-
-1. 完成真实浏览器与吉他音频的端到端联调，并完善实时结果平滑。
-2. 实现钢琴单音识别与虚拟键盘。
-3. 基于公开音频数据和色度特征实现基础和弦识别。
-4. 增加和弦练习任务、成绩记录和评估报告。
+后续工作按 [PROJECT_PLAN.md](PROJECT_PLAN.md) 的 Stage 1 至 Stage 7 顺序推进。
