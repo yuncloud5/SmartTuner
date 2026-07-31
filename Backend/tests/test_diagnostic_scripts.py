@@ -49,21 +49,26 @@ def test_environment_diagnostic_reports_broken_torch_without_traceback(capsys) -
         raise OSError("WinError 126: nvfuser_codegen.dll")
 
     assert check_environment.main(torch_loader=broken_torch_loader) == 1
-    output = capsys.readouterr().out
-    assert "PyTorch" in output
-    assert "WinError 126" in output
-    assert "traceback" not in output.lower()
+    captured = capsys.readouterr()
+    assert "PyTorch" in captured.out
+    assert "WinError 126" in captured.out
+    assert "traceback" not in captured.out.lower()
+    assert captured.err == ""
 
 
 def test_audio_device_diagnostic_reports_query_failure_without_traceback(capsys) -> None:
     from scripts import list_audio_devices
 
     class FailingSoundDevice:
+        class PortAudioError(Exception):
+            """Match sounddevice.PortAudioError's direct Exception ancestry."""
+
         @staticmethod
         def query_devices():
-            raise OSError("PortAudio device query failed")
+            raise FailingSoundDevice.PortAudioError("PortAudio device query failed")
 
     assert list_audio_devices.main(sounddevice_loader=lambda: FailingSoundDevice) == 1
-    output = capsys.readouterr().out
-    assert "PortAudio" in output
-    assert "traceback" not in output.lower()
+    captured = capsys.readouterr()
+    assert "PortAudio" in captured.out
+    assert "traceback" not in captured.out.lower()
+    assert captured.err == ""
