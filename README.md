@@ -11,8 +11,8 @@ SmartTuner 是一个面向吉他与钢琴学习者的网页端音频分析系统
 本项目用以下五类状态描述进度，避免把“代码存在”“测试通过”和“真实设备验收”混为一谈：
 
 - **已实现**：当前检出中存在对应产品代码。
-- **最终门槛自动验证**：在 `2026-07-31` 的 phase 0 最终文档 diff 上重新执行的后端核心测试和前端生产构建。
-- **阶段诊断快照**：同日编辑文档前执行或取得的环境诊断证据；没有在最终文档 diff 上重跑，不能归入最终门槛自动验证。
+- **最终门槛自动验证**：在 `2026-07-31` 的 phase 0 最终实现上重新执行的完整后端测试和前端生产构建。
+- **手工环境诊断**：显式运行的可选依赖与本机音频设备检查；它们不参与 pytest 收集，也不能替代产品实机验收。
 - **既往人工证据**：仓库在 `2026-07-30` 记录过真实吉他与浏览器人工验收；phase 0 未重跑该验收，且旧记录没有设备和浏览器明细，因此不能视为当前实机或跨浏览器结论。
 - **未完成或未验证**：缺少实现、自动测试、量化结果或当前人工验收中的至少一项。
 
@@ -41,21 +41,22 @@ SmartTuner 是一个面向吉他与钢琴学习者的网页端音频分析系统
 
 | 检查项 | 命令 | 结果 |
 | --- | --- | --- |
-| 后端核心测试 | `$env:PYTHONPATH='.'; python -m pytest -q --ignore=tests/test_env.py` | `301 passed, 4 warnings` |
+| 后端完整测试 | `$env:PYTHONPATH='.'; python -m pytest -q` | `305 passed, 4 warnings` |
 | 前端类型检查与生产构建 | `npm run build` | 通过；生成 JavaScript chunk 约 `1,053.87 kB`，Vite 给出 `>500 kB` 警告 |
 
-### 阶段诊断快照（未在最终文档 diff 上重跑）
+### 手工环境诊断
 
-以下结果是 `2026-07-31` 的 phase 0 诊断证据，不是最终门槛重跑结果：
+以下诊断已移至 `Backend/scripts/`，只在显式执行时加载 PyTorch 或查询 PortAudio 设备：
 
 | 检查项 | 命令 | 结果 |
 | --- | --- | --- |
-| 后端完整测试 | `$env:PYTHONPATH='.'; python -m pytest -q` | 收集阶段受阻：`tests/test_env.py` 导入 PyTorch 时，Windows 无法加载 `nvfuser_codegen.dll`，报 `WinError 126` |
+| ML 环境检查 | `python scripts/check_environment.py` | 退出码 `1`；PyTorch 加载 `nvfuser_codegen.dll` 仍报 Windows `WinError 126`，脚本输出可操作诊断且无 traceback |
+| 音频设备列表 | `python scripts/list_audio_devices.py` | 退出码 `0`；列出 36 个设备，默认输入设备为 `1` |
 | 前端依赖审计 | `npm ci` | 7 个漏洞（2 moderate、5 high）；phase 0 未修复 |
 
-该诊断快照中的当前检出使用 Python `3.12.3`、Node `22.16.0` 和 npm `10.9.2`。仓库仍建议使用 Python 3.11；本机活动 Python 环境中的 `librosa` 为 `0.11.0`，而 `Backend/requirements.txt` 要求 `<0.11`，且 `music21` 无法导入。因此，本快照不代表从空环境按依赖清单安装成功。
+本轮当前检出使用 Python `3.12.3`、Node `22.16.0` 和 npm `10.9.2`。仓库仍建议使用 Python 3.11；本机活动 Python 环境中的 `librosa` 为 `0.11.0`，而 `Backend/requirements.txt` 要求 `<0.11`，且 `music21` 无法导入。因此，本轮不代表从空环境按依赖清单安装成功。
 
-**Stage 0 状态：尚未完全通过。** 文档对齐已经实现，最终文档 diff 上的后端核心测试和前端生产构建也已通过；但项目总体验收标准要求每个阶段结束前运行**完整后端测试**和前端生产构建。后端完整测试仍被上述 PyTorch `WinError 126` 阻塞，因此 Stage 0 的完整验收条件尚未满足。
+**Stage 0 状态：通过。** 完整后端测试与前端生产构建均已在最终实现上通过。PyTorch DLL、依赖漂移、前端审计警告以及真实乐器/浏览器验收仍是后续工作，不能因本阶段通过而视为解决。
 
 ## 项目结构
 
@@ -105,7 +106,7 @@ SmartTuner/
 python -m pip install -r requirements.txt
 ```
 
-如需 CUDA 版 PyTorch，请按 `Backend/requirements.txt` 中的说明安装与本机 CUDA 版本匹配的版本。完整测试当前会在导入 PyTorch 时遇到上述 Windows 动态库错误。
+如需 CUDA 版 PyTorch，请按 `Backend/requirements.txt` 中的说明安装与本机 CUDA 版本匹配的版本。当前本机的可选 ML 环境检查仍会在加载 PyTorch 时遇到上述 Windows 动态库错误；该检查不参与完整业务测试收集。
 
 ### 前端依赖
 
@@ -185,12 +186,20 @@ Vite 将输出本地访问地址，后端默认监听 `localhost:8000`。浏览�
 
 ## 测试与构建
 
-后端核心测试：
+后端完整测试：
 
 ```powershell
 cd Backend
 $env:PYTHONPATH='.'
-python -m pytest -q --ignore=tests/test_env.py
+python -m pytest -q
+```
+
+手工环境与设备诊断（不属于 pytest）：
+
+```powershell
+cd Backend
+python scripts/check_environment.py
+python scripts/list_audio_devices.py
 ```
 
 前端生产构建：
