@@ -7,6 +7,7 @@ export class TunerWebSocket {
   private maxReconnectAttempts: number = 5
   private reconnectDelay: number = 1000
   private shouldReconnect: boolean = false
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null
   private onMessageCallback: ((data: WebSocketResponse) => void) | null = null
   private onErrorCallback: ((error: Event) => void) | null = null
   private onOpenCallback: (() => void) | null = null
@@ -20,6 +21,9 @@ export class TunerWebSocket {
    * 建立WebSocket连接
    */
   connect(): Promise<void> {
+    // A manual connect supersedes an already scheduled retry. Keeping only one
+    // timer prevents two sockets from being created for the same client.
+    this.clearReconnectTimer()
     this.shouldReconnect = true
     return new Promise((resolve, reject) => {
       if (this.ws && this.ws.readyState === WebSocket.OPEN) {
@@ -78,11 +82,16 @@ export class TunerWebSocket {
    * 尝试自动重连
    */
   private attemptReconnect(): void {
+    if (!this.shouldReconnect || this.reconnectTimer !== null) return
+
     if (this.reconnectAttempts < this.maxReconnectAttempts) {
       this.reconnectAttempts++
       console.log(`Attempting to reconnect... (${this.reconnectAttempts}/${this.maxReconnectAttempts})`)
-      
-      setTimeout(() => {
+
+      this.reconnectTimer = setTimeout(() => {
+        this.reconnectTimer = null
+        // close() may have run while this retry was waiting.
+        if (!this.shouldReconnect) return
         this.connect().catch(() => {
           // 继续重试直到达到最大次数
         })
@@ -119,10 +128,17 @@ export class TunerWebSocket {
   close(): void {
     this.shouldReconnect = false
     this.reconnectAttempts = 0
+    this.clearReconnectTimer()
     if (this.ws) {
       this.ws.close()
       this.ws = null
     }
+  }
+
+  private clearReconnectTimer(): void {
+    if (this.reconnectTimer === null) return
+    clearTimeout(this.reconnectTimer)
+    this.reconnectTimer = null
   }
 
   /**

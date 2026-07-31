@@ -41,14 +41,20 @@ async function start(): Promise<void> {
   error.value = null
   try {
     const currentMicrophone = new MicrophoneCapture()
+    let currentWebSocket: PianoWebSocket | null = null
     microphone = currentMicrophone
-    const sampleRate = await currentMicrophone.start((frame) => websocket?.sendAudio(frame))
-    if (version !== lifecycleVersion) {
+    const sampleRate = await currentMicrophone.start((frame) => {
+      // A late callback from an older capture must never feed a newer socket.
+      if (version === lifecycleVersion && microphone === currentMicrophone) {
+        currentWebSocket?.sendAudio(frame)
+      }
+    })
+    if (version !== lifecycleVersion || microphone !== currentMicrophone) {
       await currentMicrophone.stop()
       return
     }
 
-    const currentWebSocket = new PianoWebSocket(`ws://localhost:8000/ws/piano?sample_rate=${sampleRate}`)
+    currentWebSocket = new PianoWebSocket(`ws://localhost:8000/ws/piano?sample_rate=${sampleRate}`)
     websocket = currentWebSocket
     currentWebSocket.onMessage((data) => {
       if (websocket !== currentWebSocket) return

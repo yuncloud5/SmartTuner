@@ -22,6 +22,11 @@ const harness = vi.hoisted(() => ({
   }>,
   sampleRate: 44100,
   connectError: null as Error | null,
+  microphoneStart: 'resolve' as 'resolve' | 'pending' | 'reject',
+  pendingStarts: [] as Array<{
+    resolve: (sampleRate: number) => void
+    reject: (error: Error) => void
+  }>,
 }))
 
 vi.mock('@/audio/microphone', () => ({
@@ -29,6 +34,14 @@ vi.mock('@/audio/microphone', () => ({
     private frameCallback: ((frame: Float32Array) => void) | null = null
     start = vi.fn((callback: (frame: Float32Array) => void) => {
       this.frameCallback = callback
+      if (harness.microphoneStart === 'reject') {
+        return Promise.reject(new Error('麦克风权限被拒绝'))
+      }
+      if (harness.microphoneStart === 'pending') {
+        return new Promise<number>((resolve, reject) => {
+          harness.pendingStarts.push({ resolve, reject })
+        })
+      }
       return Promise.resolve(harness.sampleRate)
     })
     stop = vi.fn().mockResolvedValue(undefined)
@@ -117,8 +130,10 @@ describe('Piano view lifecycle', () => {
   beforeEach(() => {
     harness.microphones.length = 0
     harness.sockets.length = 0
+    harness.pendingStarts.length = 0
     harness.sampleRate = 44100
     harness.connectError = null
+    harness.microphoneStart = 'resolve'
   })
 
   it('starts capture, connects with the actual sample rate, and forwards frames', async () => {
@@ -254,5 +269,78 @@ describe('Piano view lifecycle', () => {
 
     expect(harness.sockets[0].close).toHaveBeenCalledOnce()
     expect(harness.microphones[0].stop).toHaveBeenCalledOnce()
+  })
+
+  it('does not create a session when pending microphone startup resolves after unmount', async () => {
+    harness.microphoneStart = 'pending'
+    const wrapper = mountPiano()
+
+    await wrapper.get('button').trigger('click')
+    wrapper.unmount()
+    await flushPromises()
+    expect(harness.microphones[0].stop).toHaveBeenCalledOnce()
+
+    harness.pendingStarts[0].resolve(44100)
+    await flushPromises()
+
+    expect(harness.sockets).toHaveLength(0)
+    // Release resources again because permission may have completed after the
+    // first stop ran while getUserMedia was still pending.
+    expect(harness.microphones[0].stop).toHaveBeenCalledTimes(2)
+  })
+
+  it('ignores stale audio and socket callbacks after a later session starts', async () => {
+    const wrapper = mountPiano()
+    const store = usePianoStore()
+    await start(wrapper)
+    const staleMicrophone = harness.microphones[0]
+    const staleSocket = harness.sockets[0]
+
+    await wrapper.get('button').trigger('click')
+    await flushPromises()
+    await start(wrapper)
+    const currentMicrophone = harness.microphones[1]
+    const currentSocket = harness.sockets[1]
+    currentSocket.emitMessage(stableResult)
+
+    staleMicrophone.emitFrame(new Float32Array([0.75]))
+    staleSocket.emitMessage(unstableResult)
+    staleSocket.emitError()
+    staleSocket.emitRemoteClose()
+    await flushPromises()
+
+    expect(currentSocket.sendAudio).not.toHaveBeenCalled()
+    expect(store.note).toBe('A4')
+    expect(store.signalState).toBe('stable')
+    expect(currentMicrophone.stop).not.toHaveBeenCalled()
+    expect(currentSocket.close).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('停止识别')
+  })
+
+  it('ignores duplicate start clicks while microphone startup is pending', async () => {
+    harness.microphoneStart = 'pending'
+    const wrapper = mountPiano()
+    const button = wrapper.get('button')
+
+    await button.trigger('click')
+    await button.trigger('click')
+
+    expect(harness.microphones).toHaveLength(1)
+    expect(harness.pendingStarts).toHaveLength(1)
+
+    harness.pendingStarts[0].resolve(44100)
+    await flushPromises()
+    expect(harness.sockets).toHaveLength(1)
+  })
+
+  it('shows a microphone rejection and releases resources without creating a socket', async () => {
+    harness.microphoneStart = 'reject'
+    const wrapper = mountPiano()
+
+    await start(wrapper)
+
+    expect(wrapper.text()).toContain('麦克风权限被拒绝')
+    expect(harness.microphones[0].stop).toHaveBeenCalledOnce()
+    expect(harness.sockets).toHaveLength(0)
   })
 })

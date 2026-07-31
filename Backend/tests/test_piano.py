@@ -16,6 +16,29 @@ def _sine(frequency: float, sample_rate: int = 16000) -> np.ndarray:
     return (0.8 * np.sin(2 * np.pi * frequency * t)).astype(np.float32)
 
 
+def _short_tone(frequency: float, sample_rate: int = 16000) -> np.ndarray:
+    """Place a 120 ms decaying note inside one 4096-sample analysis window."""
+    total_samples = 4096
+    active_samples = round(0.12 * sample_rate)
+    t = np.arange(active_samples, dtype=np.float64) / sample_rate
+    envelope = np.exp(-3.0 * np.arange(active_samples) / active_samples)
+    signal = 0.8 * envelope * np.sin(2 * np.pi * frequency * t)
+    audio = np.zeros(total_samples, dtype=np.float32)
+    audio[:active_samples] = signal.astype(np.float32)
+    return audio
+
+
+def _harmonic_tone(frequency: float, sample_rate: int = 16000) -> np.ndarray:
+    """Approximate a single piano note with strong second/third harmonics."""
+    t = np.arange(8192, dtype=np.float64) / sample_rate
+    signal = (
+        0.55 * np.sin(2 * np.pi * frequency * t)
+        + 0.30 * np.sin(2 * np.pi * 2 * frequency * t)
+        + 0.15 * np.sin(2 * np.pi * 3 * frequency * t)
+    )
+    return (0.8 * signal / np.max(np.abs(signal))).astype(np.float32)
+
+
 @pytest.mark.parametrize("midi", [21, 69, 108])
 def test_recognizer_supports_piano_range_boundaries(midi: int) -> None:
     result = PianoRecognizer().process(_sine(midi_to_frequency(midi)))
@@ -27,6 +50,24 @@ def test_recognizer_supports_piano_range_boundaries(midi: int) -> None:
 
 def test_recognizer_rejects_silence() -> None:
     assert PianoRecognizer().process(np.zeros(4096, dtype=np.float32)) is None
+
+
+def test_recognizer_detects_a_short_decaying_note() -> None:
+    midi = 69
+
+    result = PianoRecognizer().process(_short_tone(midi_to_frequency(midi)))
+
+    assert result is not None
+    assert result.midi_note == midi
+
+
+def test_recognizer_uses_the_fundamental_of_a_harmonic_rich_note() -> None:
+    midi = 57
+
+    result = PianoRecognizer().process(_harmonic_tone(midi_to_frequency(midi)))
+
+    assert result is not None
+    assert result.midi_note == midi
 
 
 def _note(midi: int, cents: float) -> NoteInfo:

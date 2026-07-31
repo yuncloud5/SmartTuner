@@ -479,7 +479,7 @@ Web Audio 的输入缓冲可能被下一次回调复用。直接把原引用异�
 
 两者目前不是完全等价的协议实现。钢琴发送依赖浏览器平台的 typed-array 字节序，主流平台通常是 little-endian，但没有吉他客户端那样明确。
 
-吉他重连还有一个尚未动态复现的代码风险：延迟重连计时器没有保存和取消。用户显式停止前若已排定重连，计时器之后仍可能调用 `connect()`，而 `connect()` 又会打开重连开关。修复前应先给客户端补直接测试，复现`断线已排定重连 → 用户停止 → 计时器触发`序列。
+吉他客户端保存待执行的重连计时器。意外断线仍会按线性延迟重试；用户显式 `close()` 时会关闭重连开关、取消计时器并清零次数。计时器回调执行前还会再次检查重连开关，防止`断线已排定重连 → 用户停止 → 计时器触发`序列重新创建 socket。直接单元测试同时覆盖正常重连和停止后不重连。
 
 两个页面当前都硬编码 `ws://localhost:8000`。Vite 虽然配置了 `/ws` 代理，页面没有使用它。这会造成：
 
@@ -593,7 +593,7 @@ TypeScript 只能约束编译时。当前客户端对服务端 JSON 没有运行
 
 `PianoKeyboard` 生成 MIDI `21-108` 的 88 个键。只有 store 中最近 stable 的 MIDI 会获得 active 样式。键盘没有点击事件，也不合成声音。
 
-钢琴页与吉他页的竞态覆盖仍不完全一致。钢琴音频帧回调通过当前全局 socket 发送，没有同时验证麦克风实例身份。正常停止会清空音频回调，但极晚到达的旧帧理论上可能进入新会话。这个边界尚未动态复现，应先写测试再决定是否抽取共享会话组合函数。
+钢琴音频帧回调同时校验生命周期版本和麦克风实例，并只捕获本次会话自己的 socket。第一轮会话的迟到帧不能进入第二轮连接。页面测试还固定了麦克风授权未决时卸载、重复启动、拒绝授权和旧 socket 回调隔离；这些规则与吉他页保持一致，但两页尚未抽成共享会话组合函数。
 
 ## 6. 统一离线评估怎样写
 
@@ -784,7 +784,7 @@ confusion_matrix.csv
 | `test_tuning.py` | 目标弦匹配和高低状态 | 浏览器显示 |
 | `test_realtime.py` | 缓冲和编排 | 运行中网络服务 |
 | `test_stabilizer.py` | 窗口、滞回、静音防抖 | 识别本身正确 |
-| `test_piano.py` | A0-C8 与音符稳定器 | 真实钢琴 |
+| `test_piano.py` | A0-C8、120 ms 短音、强泛音单音与音符稳定器 | 真实钢琴 |
 | `test_api.py` | TestClient 内的 REST/WS 契约 | 浏览器和实际端口 |
 | `test_evaluation.py` | 清单、指标、注册、回滚和 CLI | public/real 数据表现 |
 | `test_diagnostic_scripts.py` | 诊断脚本导入边界和错误输出 | PyTorch、PortAudio 健康 |
@@ -794,9 +794,10 @@ confusion_matrix.csv
 当前 Vitest 环境是 jsdom，麦克风、AudioContext 和 WebSocket 都由 fake 或 mock 提供。
 
 - `microphone.test.ts`：权限拒绝、实际采样率、帧复制、启动失败清理、幂等停止。
+- `websocket.test.ts`：吉他连接、JSON、little-endian 音频、意外断线重连和显式停止取消待执行重连。
 - `piano_websocket.test.ts`：连接、JSON、错误、typed-array view 和幂等关闭。
 - `Tuner.test.ts`：启动、停止、卸载、旧会话隔离、重复启动、stable/unstable/silence 和错误清理。
-- `Piano.test.ts`：启动、停止、卸载、状态转换、连接错误与远端关闭。
+- `Piano.test.ts`：启动、停止、卸载、授权拒绝/未决、旧会话音频与消息隔离、重复启动、状态转换、连接错误与远端关闭。
 
 这些测试能证明状态机按伪输入工作，不能证明 Chrome/Edge 真实权限、声卡、Web Audio 调度或网络。
 
@@ -813,7 +814,7 @@ confusion_matrix.csv
 
 不要用 L2 替代 L4，也不要把一次 L4 外推成所有设备和浏览器。
 
-仓库记录的 `305 passed` 是 Stage 0 快照，后续 Stage 1 快照为 `346 passed`。引用数字时要同时写日期和阶段，不能把历史数字描述成刚刚复跑。
+仓库记录的 `305 passed` 是 Stage 0 快照，后续 Stage 1 当前快照为 `348 passed`。引用数字时要同时写日期和阶段，不能把历史数字描述成刚刚复跑。
 
 ## 8. 出问题时按数据流调试
 
@@ -865,7 +866,7 @@ cents = 1200 × log2(actual / target)
 - ScriptProcessor 回调已清空；
 - 节点已 disconnect；
 - AudioContext 已 close；
-- socket 的重连计时器是否仍可能触发；
+- socket 的待执行重连计时器是否在显式关闭时被清除；
 - 旧会话回调是否能进入新会话。
 
 ### 8.5 评估结果不可信
@@ -1042,7 +1043,7 @@ stateDiagram-v2
 1. 页面硬编码 `ws://localhost:8000`，未支持动态主机、局域网设备和 HTTPS/WSS。
 2. 后端 CORS 是允许所有来源的开发配置。
 3. 浏览器仍使用已废弃的 `ScriptProcessorNode`。
-4. 吉他重连计时器无法取消，存在停止后重新连接的静态代码风险，尚未动态复现。
+4. 两种 WebSocket 客户端都只解析 JSON，没有运行时 schema 校验。
 5. 钢琴 WS 二进制发送没有像吉他那样显式指定 little-endian。
 6. 吉他与钢琴的非法字节、兜底错误和稳定器间隔语义不一致。
 7. 一个超大 WS 数据包最多触发一次分析，不能追赶其中的多个 hop。
