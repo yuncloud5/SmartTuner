@@ -123,14 +123,14 @@ Vue：吉他调音仪表 / 钢琴 88 键高亮
 
 | 检查项 | 结果 |
 | --- | --- |
-| `npm test` | `5 passed` 测试文件，`35 passed` 测试 |
-| `npm run test:coverage` | 全量生产源码 `src/**/*.{ts,vue}`（仅排除 `src/**/*.test.ts`）：Statements `88.91%`、Branches `84.28%`、Functions `82.75%`、Lines `88.91%` |
-| `npm run build` | 通过；JavaScript chunk `1,055.24 kB`（gzip `349.51 kB`），保留 `>500 kB` 警告 |
+| `npm test` | `5 passed` 测试文件，`38 passed` 测试 |
+| `npm run test:coverage` | 全量生产源码 `src/**/*.{ts,vue}`（仅排除 `src/**/*.test.ts`）：Statements `89.21%`、Branches `84.82%`、Functions `83.05%`、Lines `89.21%` |
+| `npm run build` | 通过；JavaScript chunk `1,056.21 kB`（gzip `349.81 kB`），保留 `>500 kB` 警告 |
 | `npm audit` | 退出码 `1`；16 个漏洞（2 low、2 moderate、10 high、2 critical） |
 | 后端完整回归 | `348 passed, 4 warnings` |
 | 统一评估合成链路 smoke | 8/8 识别且分类正确；accuracy、coverage、macro-F1 均为 `1.0`；正确样本平均绝对音分误差 `4.33` |
 
-测试覆盖麦克风资源生命周期、实际采样率与帧复制，吉他/钢琴页面的组件级启动、停止、卸载、信号状态、错误与清理，两页启动未决时卸载、旧会话音频/消息隔离和连接中重复点击。两种 WebSocket 客户端均有直接测试；吉他侧验证用户停止会取消已排定重连，钢琴侧验证错误回调、安全 JSON、精确 typed-array view 字节和幂等关闭。后端钢琴夹具覆盖 A0/A4/C8、120 ms 衰减短音和强二/三次泛音单音。以上自动测试不能替代真实钢琴、麦克风权限和 Chrome/Edge 环境验收，也不提供公开样本量化结果。
+测试覆盖麦克风资源生命周期、实际采样率与帧复制，吉他/钢琴页面的组件级启动、停止、卸载、信号状态、错误与清理，两页启动未决时卸载、旧会话音频/消息隔离和连接中重复点击。两种 WebSocket 客户端均有直接测试；吉他侧验证连接中 Promise 复用、旧 socket 迟到事件隔离、重连窗口的单一活动会话，以及用户停止会取消已排定重连，钢琴侧验证错误回调、安全 JSON、精确 typed-array view 字节和幂等关闭。后端钢琴夹具覆盖 A0/A4/C8、120 ms 衰减短音和强二/三次泛音单音。以上自动测试不能替代真实钢琴、麦克风权限和 Chrome/Edge 环境验收，也不提供公开样本量化结果。
 
 统一评估框架位于 `Backend/app/evaluation/`，命令与完整契约见 `experiments/README.md`。它复用产品 `PianoRecognizer`，并将 synthetic、public、real 的指标分开；覆盖既有结果时先评估/序列化，再通过临时文件、fsync 备份和回滚能力发布三文件集合，但不宣称跨崩溃/断电的集合级原子性。确定性合成 fixture 只验证端到端工具链，不是钢琴或公开样本准确率证据。
 

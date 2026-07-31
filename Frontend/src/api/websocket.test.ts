@@ -128,4 +128,39 @@ describe('TunerWebSocket', () => {
     expect(FakeWebSocket.instances).toHaveLength(1)
     expect(vi.getTimerCount()).toBe(0)
   })
+
+  it('shares one pending connection instead of creating a second socket', async () => {
+    const client = new TunerWebSocket('ws://example.test/tuner')
+
+    const firstConnection = client.connect()
+    const duplicateConnection = client.connect()
+
+    expect(duplicateConnection).toBe(firstConnection)
+    expect(FakeWebSocket.instances).toHaveLength(1)
+
+    FakeWebSocket.instances[0].open()
+    await firstConnection
+    client.close()
+  })
+
+  it('ignores late close events from a socket replaced by a new connection', async () => {
+    const client = new TunerWebSocket('ws://example.test/tuner')
+    const firstConnection = client.connect()
+    const firstSocket = FakeWebSocket.instances[0]
+    firstSocket.open()
+    await firstConnection
+    client.close()
+
+    const secondConnection = client.connect()
+    const secondSocket = FakeWebSocket.instances[1]
+
+    firstSocket.disconnect()
+    await vi.advanceTimersByTimeAsync(1000)
+
+    expect(FakeWebSocket.instances).toHaveLength(2)
+
+    secondSocket.open()
+    await secondConnection
+    client.close()
+  })
 })

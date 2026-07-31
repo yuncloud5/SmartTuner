@@ -237,6 +237,27 @@ describe('Tuner view lifecycle', () => {
     expect(wrapper.text()).toContain('开始调音')
   })
 
+  it('keeps an interrupted session active until the user stops its pending reconnect', async () => {
+    const wrapper = mountTuner()
+    await start(wrapper)
+    const currentSocket = harness.sockets[0]
+
+    currentSocket.emitClose()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('连接中断，正在自动重连')
+    expect(wrapper.text()).toContain('停止调音')
+
+    await wrapper.get('button').trigger('click')
+    await flushPromises()
+
+    expect(currentSocket.close).toHaveBeenCalledOnce()
+    expect(harness.microphones[0].stop).toHaveBeenCalledOnce()
+    expect(harness.sockets).toHaveLength(1)
+    expect(harness.microphones).toHaveLength(1)
+    expect(wrapper.text()).toContain('开始调音')
+  })
+
   it('releases resources when unmounted', async () => {
     const wrapper = mountTuner()
     await start(wrapper)

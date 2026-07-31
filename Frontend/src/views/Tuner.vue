@@ -35,6 +35,9 @@
     <div v-else class="tuner-content">
       <el-button type="danger" @click="disconnectWebSocket">停止调音</el-button>
       <p class="active-targets">本次目标（1→6）：{{ activeTargetNotes.join(' · ') }}</p>
+      <el-alert v-if="reconnecting" type="warning" :closable="false">
+        连接中断，正在自动重连；如需结束本次会话，请点击“停止调音”
+      </el-alert>
       
       <div class="tuner-display">
         <NoteDisplay />
@@ -73,6 +76,7 @@ import PitchMeter from '@/components/PitchMeter.vue'
 const tunerStore = useTunerStore()
 const isConnected = ref(false)
 const connecting = ref(false)
+const reconnecting = ref(false)
 const connectionError = ref<string | null>(null)
 
 type TuningPreset = 'standard' | 'drop_d' | 'open_g' | 'custom'
@@ -130,7 +134,13 @@ watch(selectedPreset, (preset) => {
 // 连接WebSocket
 const connectWebSocket = async () => {
   // 麦克风授权期间 websocket 尚未创建，仍需阻止重复点击开启第二个会话。
-  if (connecting.value || isConnected.value || (websocket && websocket.isConnected())) {
+  if (
+    connecting.value
+    || isConnected.value
+    || reconnecting.value
+    || websocket !== null
+    || microphone !== null
+  ) {
     return
   }
   const version = ++lifecycleVersion
@@ -165,6 +175,7 @@ const connectWebSocket = async () => {
       if (version !== lifecycleVersion || websocket !== currentWebSocket) return
       isConnected.value = true
       connecting.value = false
+      reconnecting.value = false
       console.log('WebSocket connected successfully')
     })
     
@@ -195,7 +206,8 @@ const connectWebSocket = async () => {
     currentWebSocket.onClose(() => {
       if (version !== lifecycleVersion || websocket !== currentWebSocket) return
       // 非显式关闭保留 TunerWebSocket 自身的自动重连及当前麦克风会话。
-      isConnected.value = false
+      // 会话仍然存活，所以继续展示“停止调音”，避免用户误建第二个会话。
+      reconnecting.value = true
       connecting.value = false
     })
     
@@ -210,6 +222,7 @@ const connectWebSocket = async () => {
       await releaseResources()
       isConnected.value = false
       connecting.value = false
+      reconnecting.value = false
     }
   }
 }
@@ -220,6 +233,7 @@ async function releaseResources(): Promise<void> {
   const currentMicrophone = microphone
   websocket = null
   microphone = null
+  reconnecting.value = false
   currentWebSocket?.close()
   await currentMicrophone?.stop()
 }
