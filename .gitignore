@@ -52,3 +52,9 @@ credentials/
 *.flac
 *.m4a
 *.ogg
+
+# Generated evaluation fixtures and result artifacts
+/experiments/generated/
+/experiments/results/
+/Backend/generated/
+/Backend/results/

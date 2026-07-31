@@ -25,15 +25,16 @@ SmartTuner 是一个面向吉他与钢琴学习者的网页端音频分析系统
 - Vue 吉他调音页面、浏览器麦克风采集、单声道 `float32 little-endian` PCM 分帧和 WebSocket 发送。
 - 钢琴 MIDI `21-108`（`A0-C8`）单音识别、REST/WebSocket 接口、按 MIDI 音符稳定化和 88 键可视化；前端仅用稳定结果更新琴键高亮。
 - Vitest/jsdom 前端交互测试，覆盖麦克风启动/失败/停止、吉他与钢琴页面启动/停止/卸载、静音防抖、稳定/不稳定结果、错误/意外断开清理及重复连接守卫。
+- 严格版本化的统一评估清单、切分泄漏检查、确定性音频准备、任务评估器注册表、钢琴产品识别器适配、隔离来源指标和三类机器可读结果。
 
 ### 尚未完成或尚未验证
 
 - 钢琴真实乐器人工验收。
-- 统一的单音/和弦评估工具和公开样本量化结果。
+- 公开或真实钢琴样本量化结果；当前只有明确标注的合成链路 smoke fixture。
 - 24 类大/小三和弦识别、时序稳定、REST/WebSocket 和实时界面。
 - 和弦练习任务、评分与历史记录。
 - 从零依赖安装、Chrome/Edge 跨浏览器验收、最终论文/答辩/演示材料。
-- `dataset/` 与 `experiments/` 是后续阶段计划使用的目录，当前干净检出中并不存在。
+- `experiments/README.md` 已记录统一评估契约；生成音频与结果目录不跟踪，仓库仍没有公开/真实数据集。
 
 ## Phase 0 验证快照（2026-07-31）
 
@@ -68,11 +69,14 @@ SmartTuner 是一个面向吉他与钢琴学习者的网页端音频分析系统
 | 前端 V8 覆盖率 | `npm run test:coverage` | 全量生产源码 `src/**/*.{ts,vue}`（仅排除 `src/**/*.test.ts`）：Statements `79.57%`、Branches `83.04%`、Functions `86.04%`、Lines `79.57%` |
 | 前端类型检查与生产构建 | `npm run build` | 通过；JavaScript chunk `1,054.90 kB`（gzip `349.43 kB`），仍有 Vite `>500 kB` 警告 |
 | 前端依赖审计 | `npm audit` | 退出码 `1`；`16 vulnerabilities`（2 low、2 moderate、10 high、2 critical），当前依赖链中部分问题无可用修复 |
-| 后端完整回归 | `$env:PYTHONPATH='.'; python -m pytest -q` | `305 passed, 4 warnings` |
+| 后端完整回归 | `$env:PYTHONPATH='.'; python -m pytest -q` | `322 passed, 4 warnings` |
+| 统一评估合成链路 smoke | 生成 8 个合成钢琴音后运行清单 CLI | 8/8 识别且分类正确；accuracy、coverage、macro-F1 均为 `1.0`，正确样本平均绝对音分误差 `4.33` |
 
 覆盖的关键交互包括：麦克风不支持/拒绝/部分启动失败与幂等清理；真实采样率及 PCM 帧复制；吉他和钢琴启动、停止与卸载；吉他麦克风启动未决时卸载及旧会话回调隔离；稳定、不稳定和防抖静音；后端错误、连接错误及钢琴意外远端关闭；连接中重复点击；钢琴稳定读数的音名、MIDI、频率、音分和键盘高亮。钢琴 WebSocket 客户端另有安全 JSON/错误回调、精确 typed-array view 字节和幂等关闭测试。
 
-**Stage 1 状态：进行中。** 本轮只完成前端关键交互测试及其直接暴露的生命周期修复；钢琴真实乐器/浏览器验收与统一评估框架仍是独立任务，因此不能把 Stage 1 标记为完成。
+统一评估框架的清单、指标、产品钢琴识别器 runner、CLI 和合成 smoke 说明见 [experiments/README.md](experiments/README.md)。合成结果只证明评估链路，不能替代公开数据准确率或真实钢琴验收。
+
+**Stage 1 状态：进行中。** 前端关键交互测试与统一评估框架已实现；钢琴真实乐器/浏览器验收和公开/真实样本量化仍未完成，因此不能把 Stage 1 标记为完成。
 
 ## 项目结构
 
@@ -82,6 +86,7 @@ SmartTuner/
 │   ├── app/
 │   │   ├── api/           # 吉他/钢琴 REST 与 WebSocket 接口
 │   │   ├── audio/         # 音频采集辅助与预处理
+│   │   ├── evaluation/    # 清单、音频准备、指标、评估器注册与结果编排
 │   │   ├── music/         # 频率、MIDI、音名转换
 │   │   ├── piano/         # 钢琴单音识别
 │   │   ├── pitch/         # 音高检测
@@ -90,6 +95,8 @@ SmartTuner/
 │   │   └── main.py        # FastAPI 入口
 │   ├── tests/             # 后端算法、实时流程与 API 测试
 │   └── requirements.txt
+├── experiments/
+│   └── README.md          # 评估契约；生成音频/结果不跟踪
 ├── Frontend/
 │   ├── src/
 │   │   ├── api/           # HTTP / WebSocket 客户端

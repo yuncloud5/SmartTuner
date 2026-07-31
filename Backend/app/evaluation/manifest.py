@@ -1,0 +1,294 @@
+"""Strict version-1 CSV manifest loading and validation."""
+
+from __future__ import annotations
+
+import csv
+from dataclasses import asdict, dataclass
+import hashlib
+import math
+from pathlib import Path
+from typing import Optional
+
+from app.music.note_converter import midi_to_note_name, note_name_to_midi
+
+MANIFEST_SCHEMA_VERSION = "smarttuner-evaluation-manifest-v1"
+MANIFEST_FIELDS = (
+    "sample_id",
+    "task",
+    "instrument",
+    "split",
+    "source_kind",
+    "group_id",
+    "audio_path",
+    "label",
+    "offset_seconds",
+    "duration_seconds",
+    "source_url",
+    "license",
+    "performer_id",
+    "instrument_id",
+    "notes",
+)
+SUPPORTED_TASKS = frozenset({"single_note", "chord"})
+SUPPORTED_INSTRUMENTS = frozenset({"piano", "guitar"})
+SUPPORTED_SPLITS = frozenset({"development", "test", "acceptance"})
+SUPPORTED_SOURCE_KINDS = frozenset({"synthetic", "public", "real"})
+
+
+class ManifestValidationError(ValueError):
+    """Raised when a manifest violates the declared schema or evidence rules."""
+
+
+@dataclass(frozen=True)
+class ManifestRow:
+    sample_id: str
+    task: str
+    instrument: str
+    split: str
+    source_kind: str
+    group_id: str
+    audio_path: str
+    label: str
+    offset_seconds: Optional[float]
+    duration_seconds: Optional[float]
+    source_url: str
+    license: str
+    performer_id: str
+    instrument_id: str
+    notes: str
+
+    def as_csv_dict(self) -> dict[str, object]:
+        values = asdict(self)
+        values["offset_seconds"] = (
+            "" if self.offset_seconds is None else self.offset_seconds
+        )
+        values["duration_seconds"] = (
+            "" if self.duration_seconds is None else self.duration_seconds
+        )
+        return values
+
+
+def manifest_sha256(path: str | Path) -> str:
+    """Return the digest of the exact manifest bytes used for an evaluation."""
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def _required(value: str | None, field: str, line_number: int) -> str:
+    if value is None:
+        raise ManifestValidationError(
+            f"line {line_number}: missing value for {field}"
+        )
+    stripped = value.strip()
+    if not stripped:
+        raise ManifestValidationError(
+            f"line {line_number}: {field} must not be empty"
+        )
+    return stripped
+
+
+def _optional_float(
+    value: str | None, field: str, line_number: int
+) -> Optional[float]:
+    if value is None:
+        raise ManifestValidationError(
+            f"line {line_number}: missing value for {field}"
+        )
+    stripped = value.strip()
+    if not stripped:
+        return None
+    try:
+        parsed = float(stripped)
+    except ValueError as error:
+        raise ManifestValidationError(
+            f"line {line_number}: {field} must be a number"
+        ) from error
+    if not math.isfinite(parsed):
+        raise ManifestValidationError(
+            f"line {line_number}: {field} must be finite"
+        )
+    if field == "offset_seconds" and parsed < 0:
+        raise ManifestValidationError(
+            f"line {line_number}: offset_seconds must be >= 0"
+        )
+    if field == "duration_seconds" and parsed <= 0:
+        raise ManifestValidationError(
+            f"line {line_number}: duration_seconds must be > 0"
+        )
+    return parsed
+
+
+def _validate_piano_label(label: str, line_number: int) -> None:
+    try:
+        midi = note_name_to_midi(label)
+    except (TypeError, ValueError) as error:
+        raise ManifestValidationError(
+            f"line {line_number}: invalid piano label {label!r}"
+        ) from error
+    if not 21 <= midi <= 108 or midi_to_note_name(midi) != label:
+        raise ManifestValidationError(
+            f"line {line_number}: piano label must be canonical A0-C8, got {label!r}"
+        )
+
+
+def _resolve_audio_path(
+    manifest_path: Path, audio_path: str, line_number: int
+) -> Path:
+    candidate = Path(audio_path)
+    if candidate.is_absolute():
+        raise ManifestValidationError(
+            f"line {line_number}: audio_path must be relative to the manifest"
+        )
+    if candidate.suffix.lower() not in {".wav", ".flac"}:
+        raise ManifestValidationError(
+            f"line {line_number}: audio_path must reference WAV or FLAC"
+        )
+    manifest_directory = manifest_path.parent.resolve()
+    resolved = (manifest_directory / candidate).resolve()
+    if not resolved.is_relative_to(manifest_directory):
+        raise ManifestValidationError(
+            f"line {line_number}: audio_path escapes the manifest directory"
+        )
+    if not resolved.is_file():
+        raise ManifestValidationError(
+            f"line {line_number}: audio does not exist: {audio_path}"
+        )
+    return resolved
+
+
+def _parse_row(
+    raw: dict[str, str], manifest_path: Path, line_number: int
+) -> ManifestRow:
+    if raw.get(None):
+        raise ManifestValidationError(
+            f"line {line_number}: extra CSV values are not allowed"
+        )
+    missing_values = [
+        field for field in MANIFEST_FIELDS if raw.get(field) is None
+    ]
+    if missing_values:
+        raise ManifestValidationError(
+            f"line {line_number}: missing CSV values for {missing_values}"
+        )
+    required = {
+        field: _required(raw[field], field, line_number)
+        for field in (
+            "sample_id",
+            "task",
+            "instrument",
+            "split",
+            "source_kind",
+            "group_id",
+            "audio_path",
+            "label",
+        )
+    }
+    task = required["task"]
+    instrument = required["instrument"]
+    split = required["split"]
+    source_kind = required["source_kind"]
+    if task not in SUPPORTED_TASKS:
+        raise ManifestValidationError(
+            f"line {line_number}: task must be one of {sorted(SUPPORTED_TASKS)}"
+        )
+    if instrument not in SUPPORTED_INSTRUMENTS:
+        raise ManifestValidationError(
+            f"line {line_number}: instrument must be one of "
+            f"{sorted(SUPPORTED_INSTRUMENTS)}"
+        )
+    if split not in SUPPORTED_SPLITS:
+        raise ManifestValidationError(
+            f"line {line_number}: split must be one of {sorted(SUPPORTED_SPLITS)}"
+        )
+    if source_kind not in SUPPORTED_SOURCE_KINDS:
+        raise ManifestValidationError(
+            f"line {line_number}: source_kind must be one of "
+            f"{sorted(SUPPORTED_SOURCE_KINDS)}"
+        )
+
+    label = required["label"]
+    if task == "single_note" and instrument == "piano":
+        _validate_piano_label(label, line_number)
+    _resolve_audio_path(manifest_path, required["audio_path"], line_number)
+
+    source_url = (raw["source_url"] or "").strip()
+    license_name = (raw["license"] or "").strip()
+    if source_kind == "public":
+        if not source_url:
+            raise ManifestValidationError(
+                f"line {line_number}: source_url is required for public audio"
+            )
+        if not license_name:
+            raise ManifestValidationError(
+                f"line {line_number}: license is required for public audio"
+            )
+
+    return ManifestRow(
+        sample_id=required["sample_id"],
+        task=task,
+        instrument=instrument,
+        split=split,
+        source_kind=source_kind,
+        group_id=required["group_id"],
+        audio_path=required["audio_path"],
+        label=label,
+        offset_seconds=_optional_float(
+            raw["offset_seconds"], "offset_seconds", line_number
+        ),
+        duration_seconds=_optional_float(
+            raw["duration_seconds"], "duration_seconds", line_number
+        ),
+        source_url=source_url,
+        license=license_name,
+        performer_id=(raw["performer_id"] or "").strip(),
+        instrument_id=(raw["instrument_id"] or "").strip(),
+        notes=(raw["notes"] or "").strip(),
+    )
+
+
+def load_manifest(path: str | Path) -> list[ManifestRow]:
+    """Load a strict v1 UTF-8 CSV without silently repairing any row."""
+    manifest_path = Path(path).resolve()
+    if not manifest_path.is_file():
+        raise ManifestValidationError(f"manifest does not exist: {manifest_path}")
+
+    try:
+        handle = manifest_path.open("r", encoding="utf-8", newline="")
+    except UnicodeDecodeError as error:
+        raise ManifestValidationError("manifest must be UTF-8 CSV") from error
+
+    try:
+        with handle:
+            reader = csv.DictReader(handle)
+            if reader.fieldnames != list(MANIFEST_FIELDS):
+                raise ManifestValidationError(
+                    f"unsupported manifest schema; expected "
+                    f"{MANIFEST_SCHEMA_VERSION} fields in this exact order: "
+                    f"{list(MANIFEST_FIELDS)}"
+                )
+            rows = [
+                _parse_row(raw, manifest_path, line_number)
+                for line_number, raw in enumerate(reader, start=2)
+            ]
+    except UnicodeDecodeError as error:
+        raise ManifestValidationError("manifest must be UTF-8 CSV") from error
+    except csv.Error as error:
+        raise ManifestValidationError(f"invalid CSV: {error}") from error
+
+    if not rows:
+        raise ManifestValidationError("manifest must contain at least one sample")
+
+    sample_ids: set[str] = set()
+    group_splits: dict[str, str] = {}
+    for row in rows:
+        if row.sample_id in sample_ids:
+            raise ManifestValidationError(
+                f"duplicate sample_id: {row.sample_id!r}"
+            )
+        sample_ids.add(row.sample_id)
+        previous_split = group_splits.setdefault(row.group_id, row.split)
+        if previous_split != row.split:
+            raise ManifestValidationError(
+                f"split leak: group_id {row.group_id!r} appears in "
+                f"{previous_split!r} and {row.split!r}"
+            )
+    return rows

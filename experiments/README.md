@@ -1,0 +1,76 @@
+# SmartTuner 可复现评估
+
+本目录只跟踪评估契约和说明，不跟踪生成音频、运行结果、私有录音或下载的数据。`generated/` 与 `results/` 已由根目录 `.gitignore` 排除。
+
+> **证据边界：合成音频只验证“生成清单 → 加载音频 → 产品识别器 → 指标与文件输出”整条链路。它不是钢琴音色、真实乐器、公开数据或产品准确率证据，不能作为对外准确率数字。**
+
+## 清单契约
+
+清单是 UTF-8 CSV。当前严格模式为 `smarttuner-evaluation-manifest-v1`：表头必须按以下顺序完整出现，不能缺列、增列或重排；加载器不会猜测或修复错误。
+
+| 字段 | 规则 |
+| --- | --- |
+| `sample_id` | 唯一、稳定、非空 |
+| `task` | 当前为 `single_note`；`chord` 保留给 Stage 2 |
+| `instrument` | `piano` 或 `guitar` |
+| `split` | `development`、`test` 或 `acceptance` |
+| `source_kind` | `synthetic`、`public` 或 `real` |
+| `group_id` | 源录音、演奏者或采集会话分组；同一值只能属于一个 split |
+| `audio_path` | 相对清单文件的 WAV/FLAC 路径，不能逃逸清单目录 |
+| `label` | 钢琴单音为规范升号音名 `A0`–`C8` |
+| `offset_seconds` | 可选，非负；按源采样率四舍五入到最近采样点 |
+| `duration_seconds` | 可选，必须大于 0；越过音频末尾会拒绝 |
+| `source_url`、`license` | `public` 行必填 |
+| `performer_id`、`instrument_id`、`notes` | 可选来源信息；不得放入密钥或不必要的个人信息 |
+
+完整表头为：
+
+```text
+sample_id,task,instrument,split,source_kind,group_id,audio_path,label,offset_seconds,duration_seconds,source_url,license,performer_id,instrument_id,notes
+```
+
+加载器拒绝重复 `sample_id`、不存在/绝对/越界的音频路径、非法枚举、非规范钢琴标签、负 clip 边界、非正时长、公共样本缺 URL/许可证，以及任何跨 split 的 `group_id`。清单全量通过后才选择 CLI 请求的 split，因此未选中的 split 泄漏也不会被忽略。
+
+## 可复现命令
+
+从仓库根目录执行：
+
+```powershell
+cd Backend
+$env:PYTHONPATH='.'
+python scripts/generate_synthetic_piano_fixture.py --output ..\experiments\generated\synthetic-piano-v1
+python scripts/evaluate_manifest.py --manifest ..\experiments\generated\synthetic-piano-v1\manifest.csv --split test --output ..\experiments\results\synthetic-piano-v1 --sample-rate 16000
+```
+
+生成器固定使用 16 kHz、1.5 秒、确定性加法合成与淡入淡出，覆盖 A0、A4、C8 和多个八度；全部行标记 `source_kind=synthetic`。输出目录必须是新目录。评估器同样拒绝已有结果目录；只有显式加入 `--overwrite` 才会替换 `predictions.csv`、`summary.json` 和 `confusion_matrix.csv` 三个已知文件，其他调用者文件保持不动。替换前会先检查全部三个目标都是普通文件，避免部分删除。`.`、`..`、当前目录、工作区根目录、用户主目录和卷根目录不能作为结果目标。
+
+## 音频准备
+
+`soundfile` 读取 WAV/FLAC 为二维 `float32`，所有声道以 `float64` 算术平均确定性下混。clip 边界按源采样率舍入到最近采样点。采样率不同时，以约分后的整数比例调用 `scipy.signal.resample_poly` 确定性多相 FIR 重采样。产品 `PianoRecognizer` 接收最终连续、单声道 `float32`；评估层不复制 YIN 或音名映射。
+
+## 指标与空分母
+
+每个指标只在同一 `source_kind` 内计算，绝不把 synthetic 与 public/real 合并。若所选行只有一种来源，`summary.json` 顶层指标同时指向该来源并由 `aggregate_metrics_source_kind` 标明；若有多种来源，顶层指标为 `null` 并写明抑制原因，实际数字只在 `metrics_by_source_kind` 中出现。`metrics_by_split` 和 `metrics_by_register` 继续在各组内嵌套 `source_kind`。钢琴音区是 low MIDI `21–47`、middle `48–83`、high MIDI `84–108`。
+
+- `note_accuracy = correct / all`。
+- `recognition_coverage = recognized / all`。
+- `recognized_only_accuracy = correct / recognized`。
+- `mean_absolute_cents_error` 只取分类正确样本的绝对音分误差均值。
+- `macro_f1` 对所选期望行中实际出现的规范标签排序后逐类计算再取非加权平均；拒识产生假阴性，但 `<reject>` 不是评分类别。
+- `p95_processing_time_ms` 是产品识别调用耗时的线性插值 95 百分位，不包含文件读取。
+- 任何空分母都写 JSON `null`，不写 0。
+
+## 结果布局
+
+```text
+results/<run-name>/
+├── predictions.csv       # 样本/来源字段、期望/预测标签与 MIDI、状态、音分、耗时、原因
+├── summary.json          # 版本、算法、清单 SHA-256、配置、计数和隔离分组指标
+└── confusion_matrix.csv  # source_kind + 期望标签行，规范标签列 + <reject>
+```
+
+混淆矩阵为避免丢失“预测成清单中未出现的另一钢琴键”，钢琴列使用产品完整 A0–C8 标签空间；无法识别、处理错误或标签空间外输出进入 `<reject>`。
+
+## 公共数据、真实数据与隐私
+
+公共数据必须保存可重新打开的来源 URL 和明确许可证；必要时在 `notes` 记录版本或下载日期。真实采集应使用匿名 `performer_id`/`instrument_id`，按演奏者、乐器或同一录音会话设置 `group_id`，避免切分泄漏。不要提交录音、姓名、联系方式、访问令牌、绝对本机路径或包含个人信息的结果。公开/真实结果只能在相应 `source_kind` 分组内引用，并同时报告样本数、切分与清单 SHA-256。
