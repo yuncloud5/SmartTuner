@@ -86,6 +86,18 @@ Invoke-RestMethod 'http://localhost:8000/api/tuning/health' |
     ConvertTo-Json -Compress
 ```
 
+在后端终端之外再打开一个 PowerShell，从 `Backend` 目录运行真实端口的合成网络
+smoke，并把退出码和最终 PASS/FAIL 行填入预检表：
+
+```powershell
+$env:PYTHONPATH='.'
+python -m scripts.check_live_websockets --host 127.0.0.1 --port 8000
+```
+
+该脚本只证明当前 Uvicorn、HTTP、WebSocket、PCM 解析和产品算法的 L3 运行中链路。
+它使用合成音，不经过浏览器、麦克风或乐器，绝不能代替后续 20 次生命周期与 27 次
+真实单音记录。
+
 ### 3.3 启动前端
 
 从仓库根目录另开 PowerShell：
@@ -122,6 +134,7 @@ HTTPS 与 WSS 配置，再建立单独的验收证据。普通非本机 HTTP 地
 | --- | --- | --- | --- |
 | Git 工作树与 commit 已记录 |  |  |  |
 | 后端健康检查 |  |  |  |
+| 真实端口合成 WebSocket smoke |  |  |  |
 | 钢琴页与模式显示 |  |  |  |
 | 麦克风权限与输入设备 |  |  |  |
 | WebSocket 实际采样率 |  |  |  |
@@ -412,7 +425,7 @@ SmartTuner 的产品参考是十二平均律、`A4 = 440 Hz`。开始试验前�
 
 ## 13. 会后复核清单
 
-- [ ] 元数据、5 个预检、20 个生命周期行、27 个规定单音行、6 个技术场景和最终
+- [ ] 元数据、6 个预检、20 个生命周期行、27 个规定单音行、6 个技术场景和最终
   决定全部填写。
 - [ ] 重新计算总指标和低/中/高小计，复核 `26/27` 离散准确率门槛及音分分母。
 - [ ] 失败、超时、拒识和限制均保留，双音/和弦没有混入单音指标。

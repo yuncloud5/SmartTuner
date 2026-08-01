@@ -139,6 +139,9 @@ describe('Piano view lifecycle', () => {
   it('starts capture, connects with the actual sample rate, and forwards frames', async () => {
     const wrapper = mountPiano()
 
+    expect(wrapper.text()).toContain(
+      '同时输入多个琴键时，单音算法可能显示其中一个主频；这不表示和弦识别成功',
+    )
     await start(wrapper)
     const frame = new Float32Array([0.5, -0.25])
     harness.microphones[0].emitFrame(frame)

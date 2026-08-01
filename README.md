@@ -59,20 +59,23 @@ SmartTuner 是一个面向吉他与钢琴学习者的网页端音频分析系统
 
 **Stage 0 状态：通过。** 完整后端测试与前端生产构建均已在最终实现上通过。PyTorch DLL、依赖漂移、前端审计警告以及真实乐器/浏览器验收仍是后续工作，不能因本阶段通过而视为解决。
 
-## Stage 1 前端生命周期测试快照（2026-07-31）
+## Stage 1 自动化与运行中链路快照（2026-08-01）
 
 本轮增加固定版本的 Vitest `0.34.6`、V8 coverage `0.34.6`、Vue Test Utils `2.4.6` 与 jsdom `22.1.0`。组件测试只窄化替代 Element Plus、路由展示及外部音频/WebSocket 边界，Pinia 状态转换仍由真实 store 执行。
 
 | 检查项 | 命令 | 结果 |
 | --- | --- | --- |
 | 前端完整测试 | `npm test` | `5 passed` 测试文件，`38 passed` 测试 |
-| 前端 V8 覆盖率 | `npm run test:coverage` | 全量生产源码 `src/**/*.{ts,vue}`（仅排除 `src/**/*.test.ts`）：Statements `89.21%`、Branches `84.82%`、Functions `83.05%`、Lines `89.21%` |
-| 前端类型检查与生产构建 | `npm run build` | 通过；JavaScript chunk `1,056.21 kB`（gzip `349.81 kB`），仍有 Vite `>500 kB` 警告 |
+| 前端 V8 覆盖率 | `npm run test:coverage` | 全量生产源码 `src/**/*.{ts,vue}`（仅排除 `src/**/*.test.ts`）：Statements `89.24%`、Branches `84.88%`、Functions `83.05%`、Lines `89.24%` |
+| 前端类型检查与生产构建 | `npm run build` | 通过；JavaScript chunk `1,056.31 kB`（gzip `349.92 kB`），仍有 Vite `>500 kB` 警告 |
 | 前端依赖审计 | `npm audit` | 退出码 `1`；`16 vulnerabilities`（2 low、2 moderate、10 high、2 critical），当前依赖链中部分问题无可用修复 |
-| 后端完整回归 | `$env:PYTHONPATH='.'; python -m pytest -q` | `348 passed, 4 warnings` |
+| 后端完整回归 | `$env:PYTHONPATH='.'; python -m pytest -q` | `404 passed, 4 warnings` |
+| 真实 Uvicorn/WebSocket 合成网络 smoke | `python -m scripts.check_live_websockets --host 127.0.0.1 --port 8000` | 退出码 `0`；健康检查通过，标准调弦 D2、Drop D 的 D2、钢琴 A4 三条探针均返回 `silence:false`、`stable` 和预期音名/目标 |
 | 统一评估合成链路 smoke | 生成 8 个合成钢琴音后运行清单 CLI | 8/8 识别且分类正确；accuracy、coverage、macro-F1 均为 `1.0`，正确样本平均绝对音分误差 `4.33` |
 
-覆盖的关键交互包括：麦克风不支持/拒绝/部分启动失败与幂等清理；真实采样率及 PCM 帧复制；吉他和钢琴启动、停止与卸载；两页在麦克风启动未决、旧会话回调和重复点击下的隔离；稳定、不稳定和防抖静音；后端错误、连接错误及钢琴意外远端关闭；钢琴稳定读数的音名、MIDI、频率、音分和键盘高亮。两种 WebSocket 客户端都有直接测试；吉他侧额外验证 little-endian 编码、意外断线重连、连接中的 Promise 复用、旧 socket 迟到事件隔离，以及重连窗口保持单一活动会话并可由用户停止。
+覆盖的关键交互包括：麦克风不支持/拒绝/部分启动失败与幂等清理；真实采样率及 PCM 帧复制；吉他和钢琴启动、停止与卸载；两页在麦克风启动未决、旧会话回调和重复点击下的隔离；稳定、不稳定和防抖静音；后端错误、连接错误及钢琴意外远端关闭；钢琴稳定读数的音名、MIDI、频率、音分和键盘高亮；钢琴页面还明确提示多键输入产生的单音读数不代表和弦识别成功。两种 WebSocket 客户端都有直接测试；吉他侧额外验证 little-endian 编码、意外断线重连、连接中的 Promise 复用、旧 socket 迟到事件隔离，以及重连窗口保持单一活动会话并可由用户停止。
+
+`check_live_websockets` 必须在另一个终端已启动无 `--reload` 的 Uvicorn 后运行。它通过真实本机 HTTP/TCP WebSocket 发送与浏览器相同格式的合成 PCM，并检查完整健康/稳定响应字段、JSON 类型、有限数值、`3–5` 个稳定样本、调音状态语义与频率—音分一致性。它仍只能证明当前运行进程的 L3 网络与产品链路，不能证明浏览器权限、麦克风、声卡或真实乐器。
 
 统一评估框架的清单、指标、产品钢琴识别器 runner、CLI、可回滚覆盖与合成 smoke 说明见 [experiments/README.md](experiments/README.md)。可恢复样本错误会留下可检查结果并令 CLI 返回非零；未知程序错误会中止且保留既有完整结果。发布流程不宣称跨崩溃/断电的三文件整体原子性。合成结果只证明评估链路，不能替代公开数据准确率或真实钢琴验收。
 

@@ -2,7 +2,10 @@
   <main class="piano-view">
     <nav><RouterLink to="/">吉他调音</RouterLink> <span>｜</span> <RouterLink to="/piano">钢琴单音</RouterLink></nav>
     <h1>钢琴单音识别</h1>
-    <p>识别 A0 至 C8 的单个琴键；和弦识别将在后续阶段提供。</p>
+    <p>识别 A0 至 C8 的单个琴键；每次请只弹一个琴键。</p>
+    <p class="mode-boundary" role="note">
+      同时输入多个琴键时，单音算法可能显示其中一个主频；这不表示和弦识别成功。
+    </p>
     <el-button v-if="!connected" type="primary" :loading="connecting" @click="start">开始识别</el-button>
     <el-button v-else type="danger" @click="stop">停止识别</el-button>
     <p v-if="error" class="error">{{ error }}</p>
@@ -119,5 +122,6 @@ onUnmounted(() => { void stop() })
 <style scoped>
 .piano-view { max-width: 1100px; margin: 0 auto; padding: 20px; text-align: center; }
 nav { margin-bottom: 24px; } nav a { color: #0369a1; text-decoration: none; font-weight: 600; }
+.mode-boundary { color: #92400e; font-weight: 600; }
 .reading { display: grid; gap: 8px; margin: 28px auto 8px; min-height: 100px; } .reading strong { font-size: 52px; } .reading span, .reading small { color: #475569; } .error { color: #dc2626; }
 </style>

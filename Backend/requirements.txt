@@ -29,7 +29,7 @@ crepe>=0.0.16              # 依赖 TF，安装时会自动拉取 tensorflow
 fastapi>=0.115.0           # 异步高性能 API 框架
 uvicorn[standard]>=0.34.0  # ASGI 服务器，standard 包含 httptools/uvloop
 python-multipart           # FastAPI 接收文件上传必需
-websockets                 # 实时音频流传输协议
+websockets>=14             # 实时音频流传输协议；诊断脚本使用 websockets.asyncio 客户端
 
 # === 5. 数据处理、评估与工具 ===
 pandas                     # 数据集管理

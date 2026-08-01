@@ -599,6 +599,8 @@ TypeScript 只能约束编译时。当前客户端对服务端 JSON 没有运行
 
 钢琴音频帧回调同时校验生命周期版本和麦克风实例，并只捕获本次会话自己的 socket。第一轮会话的迟到帧不能进入第二轮连接。页面测试还固定了麦克风授权未决时卸载、重复启动、拒绝授权和旧 socket 回调隔离；这些规则与吉他页保持一致，但两页尚未抽成共享会话组合函数。
 
+YIN 只估计一个主频，多键输入仍可能稳定显示其中某个分量。页面因此直接提示：这种单音读数不表示和弦识别成功。这个提示防止把能力边界误当成功能，但它不是多音检测器或和弦拒识算法；真实双音和三和弦行为仍要按验收表记录为限制。
+
 ## 6. 统一离线评估怎样写
 
 ### 6.1 为什么不能只打印一个准确率
@@ -792,6 +794,7 @@ confusion_matrix.csv
 | `test_api.py` | TestClient 内的 REST/WS 契约 | 浏览器和实际端口 |
 | `test_evaluation.py` | 清单、指标、注册、回滚和 CLI | public/real 数据表现 |
 | `test_diagnostic_scripts.py` | 诊断脚本导入边界和错误输出 | PyTorch、PortAudio 健康 |
+| `test_live_websocket_smoke.py` | L3 探针的 PCM 形状和响应契约 | 实际端口、浏览器或乐器 |
 
 ### 7.2 前端测试分层
 
@@ -801,7 +804,7 @@ confusion_matrix.csv
 - `websocket.test.ts`：吉他连接、JSON、little-endian 音频、意外断线重连、显式停止取消待执行重连、连接中 Promise 复用和旧 socket 迟到事件隔离。
 - `piano_websocket.test.ts`：连接、JSON、错误、typed-array view 和幂等关闭。
 - `Tuner.test.ts`：启动、停止、卸载、旧会话隔离、重复启动、重连窗口的单一活动会话、stable/unstable/silence 和错误清理。
-- `Piano.test.ts`：启动、停止、卸载、授权拒绝/未决、旧会话音频与消息隔离、重复启动、状态转换、连接错误与远端关闭。
+- `Piano.test.ts`：启动、停止、卸载、授权拒绝/未决、旧会话音频与消息隔离、重复启动、状态转换、连接错误、远端关闭和多键输入边界提示。
 
 这些测试能证明状态机按伪输入工作，不能证明 Chrome/Edge 真实权限、声卡、Web Audio 调度或网络。
 
@@ -818,7 +821,25 @@ confusion_matrix.csv
 
 不要用 L2 替代 L4，也不要把一次 L4 外推成所有设备和浏览器。
 
-仓库记录的 `305 passed` 是 Stage 0 快照，后续 Stage 1 当前快照为 `348 passed`。引用数字时要同时写日期和阶段，不能把历史数字描述成刚刚复跑。
+仓库提供 [check_live_websockets.py](../Backend/scripts/check_live_websockets.py) 来重复 L3 检查。在 `Backend` 的第一个终端启动：
+
+```powershell
+$env:PYTHONPATH='.'
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+在同一目录的第二个终端执行：
+
+```powershell
+$env:PYTHONPATH='.'
+python -m scripts.check_live_websockets --host 127.0.0.1 --port 8000
+```
+
+脚本先检查健康接口，再向真实 TCP WebSocket 发送浏览器同形状的 `2048` 样本、`float32 little-endian` 合成帧，严格验证标准调弦 D2、Drop D 的 D2 和钢琴 A4。通过条件不仅包括预期音名/目标，还要求完整稳定响应字段、正确 JSON 类型、有限数值、`3–5` 个稳定样本、首次稳定结果的 ±4 cents 状态语义，以及频率、目标频率和音分之间一致。`2026-08-01` 当前版本三条探针均得到 `silence:false`、`stable` 与预期音名/目标，脚本退出码为 `0`。它没有启动浏览器、请求麦克风权限或听取真实乐器，所以只能作为 L3 证据。
+
+仓库记录的 `305 passed` 是 Stage 0 快照，Stage 1 在加入前端生命周期工作后曾为
+`348 passed`，加入严格 L3 smoke 契约测试后的当前快照为 `404 passed`。引用数字时要同时
+写日期和阶段，不能把历史数字描述成刚刚复跑。
 
 ## 8. 出问题时按数据流调试
 
