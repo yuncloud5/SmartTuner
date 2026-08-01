@@ -40,6 +40,7 @@
 | 房间与背景噪声 |  |
 | 麦克风权限状态 |  |
 | 页面显示的钢琴模式/标题 |  |
+| 后端 WebSocket origin（含实际端口） |  |
 | 测试者（使用非身份化代号） |  |
 
 ## 3. 启动与预检
@@ -107,12 +108,28 @@ Set-Location Frontend
 npm run dev
 ```
 
-本协议只验收当前默认的本机流程：使用 Vite 实际输出的 `localhost` 地址，通常从
-`http://localhost:3000/piano` 打开钢琴页。当前钢琴页面固定连接
-`ws://localhost:8000`，仓库也没有已验收的 HTTPS/WSS 配置，因此不要从 HTTPS 页面
-执行本记录；那会触发浏览器混合内容限制。未来若要使用 HTTPS，必须先实现并验证可信
-HTTPS 与 WSS 配置，再建立单独的验收证据。普通非本机 HTTP 地址也不满足浏览器
-麦克风安全上下文要求。
+本协议验收本机流程：使用 Vite 实际输出的 `localhost` 地址，通常从
+`http://localhost:3000/piano` 打开钢琴页。默认后端是 `ws://localhost:8000`。如果该
+端口不可绑定，可把后端启动在另一个未占用的本机端口，并在启动 Vite 前设置，例如：
+
+```powershell
+# Backend 终端（从 Backend 目录）
+python -m uvicorn app.main:app --host 127.0.0.1 --port 18000
+
+# 检查终端（从 Backend 目录）
+Invoke-RestMethod 'http://127.0.0.1:18000/api/tuning/health' |
+    ConvertTo-Json -Compress
+python -m scripts.check_live_websockets --host 127.0.0.1 --port 18000
+
+# Frontend 终端（从 Frontend 目录）
+$env:VITE_BACKEND_WS_ORIGIN='ws://127.0.0.1:18000'
+npm run dev
+```
+
+必须把实际 origin 填入元数据，并让健康检查与 L3 smoke 使用同一实际端口。仓库仍
+没有已验收的生产 HTTPS/WSS 配置，因此不要从 HTTPS 页面连接 `ws://`；未来若使用
+HTTPS，必须先实现并验证可信 WSS。普通非本机 HTTP 地址也不满足浏览器麦克风安全
+上下文要求。
 
 ### 3.4 浏览器与麦克风预检
 

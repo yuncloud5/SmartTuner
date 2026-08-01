@@ -128,12 +128,24 @@ async function start(wrapper: VueWrapper): Promise<void> {
 
 describe('Piano view lifecycle', () => {
   beforeEach(() => {
+    vi.unstubAllEnvs()
     harness.microphones.length = 0
     harness.sockets.length = 0
     harness.pendingStarts.length = 0
     harness.sampleRate = 44100
     harness.connectError = null
     harness.microphoneStart = 'resolve'
+  })
+
+  it('shows an invalid backend origin before acquiring the microphone', async () => {
+    vi.stubEnv('VITE_BACKEND_WS_ORIGIN', 'http://localhost:18000')
+    const wrapper = mountPiano()
+
+    await start(wrapper)
+
+    expect(wrapper.text()).toContain('VITE_BACKEND_WS_ORIGIN')
+    expect(harness.microphones).toHaveLength(0)
+    expect(harness.sockets).toHaveLength(0)
   })
 
   it('starts capture, connects with the actual sample rate, and forwards frames', async () => {

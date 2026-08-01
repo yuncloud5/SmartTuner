@@ -25,6 +25,7 @@ import { onUnmounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { MicrophoneCapture } from '@/audio/microphone'
 import { PianoWebSocket } from '@/api/piano_websocket'
+import { buildBackendWebSocketUrl } from '@/config/backend'
 import { isPianoSilenceResponse } from '@/types/piano'
 import PianoKeyboard from '@/components/PianoKeyboard.vue'
 import { usePianoStore } from '@/stores/piano'
@@ -43,6 +44,8 @@ async function start(): Promise<void> {
   connecting.value = true
   error.value = null
   try {
+    // Reject invalid deployment configuration before acquiring microphone access.
+    const websocketUrl = new URL(buildBackendWebSocketUrl('/ws/piano'))
     const currentMicrophone = new MicrophoneCapture()
     let currentWebSocket: PianoWebSocket | null = null
     microphone = currentMicrophone
@@ -57,7 +60,8 @@ async function start(): Promise<void> {
       return
     }
 
-    currentWebSocket = new PianoWebSocket(`ws://localhost:8000/ws/piano?sample_rate=${sampleRate}`)
+    websocketUrl.searchParams.set('sample_rate', String(sampleRate))
+    currentWebSocket = new PianoWebSocket(websocketUrl.toString())
     websocket = currentWebSocket
     currentWebSocket.onMessage((data) => {
       if (websocket !== currentWebSocket) return

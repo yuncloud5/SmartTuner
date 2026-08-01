@@ -68,6 +68,7 @@ import { computed, ref, watch, onUnmounted } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useTunerStore } from '@/stores/tuner'
 import { TunerWebSocket } from '@/api/websocket'
+import { buildBackendWebSocketUrl } from '@/config/backend'
 import { isSilenceResponse } from '@/types/tuner'
 import { MicrophoneCapture } from '@/audio/microphone'
 import NoteDisplay from '@/components/NoteDisplay.vue'
@@ -148,6 +149,9 @@ const connectWebSocket = async () => {
   connectionError.value = null
   
   try {
+    // Validate deterministic deployment configuration before asking the user
+    // for microphone access. The query is added after the real sample rate is known.
+    const websocketUrl = new URL(buildBackendWebSocketUrl('/ws/tuner'))
     const currentMicrophone = new MicrophoneCapture()
     let currentWebSocket: TunerWebSocket | null = null
     microphone = currentMicrophone
@@ -168,7 +172,8 @@ const connectWebSocket = async () => {
     if (selectedPreset.value !== 'standard') {
       query.set('target_notes', JSON.stringify(activeTargetNotes.value))
     }
-    currentWebSocket = new TunerWebSocket(`ws://localhost:8000/ws/tuner?${query.toString()}`)
+    websocketUrl.search = query.toString()
+    currentWebSocket = new TunerWebSocket(websocketUrl.toString())
     websocket = currentWebSocket
     
     currentWebSocket.onOpen(() => {
@@ -215,7 +220,10 @@ const connectWebSocket = async () => {
   } catch (error) {
     if (version === lifecycleVersion) {
       console.error('Failed to connect WebSocket:', error)
-      connectionError.value = error instanceof Error && error.message.includes('麦克风')
+      connectionError.value = error instanceof Error && (
+        error.message.includes('麦克风')
+        || error.message.startsWith('VITE_BACKEND_WS_ORIGIN')
+      )
         ? error.message
         : '连接失败，请检查麦克风权限、网络和后端服务'
       lifecycleVersion++

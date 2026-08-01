@@ -65,9 +65,9 @@ SmartTuner 是一个面向吉他与钢琴学习者的网页端音频分析系统
 
 | 检查项 | 命令 | 结果 |
 | --- | --- | --- |
-| 前端完整测试 | `npm test` | `5 passed` 测试文件，`38 passed` 测试 |
-| 前端 V8 覆盖率 | `npm run test:coverage` | 全量生产源码 `src/**/*.{ts,vue}`（仅排除 `src/**/*.test.ts`）：Statements `89.24%`、Branches `84.88%`、Functions `83.05%`、Lines `89.24%` |
-| 前端类型检查与生产构建 | `npm run build` | 通过；JavaScript chunk `1,056.31 kB`（gzip `349.92 kB`），仍有 Vite `>500 kB` 警告 |
+| 前端完整测试 | `npm test` | `6 passed` 测试文件，`47 passed` 测试 |
+| 前端 V8 覆盖率 | `npm run test:coverage` | 全量生产源码 `src/**/*.{ts,vue}`（仅排除 `src/**/*.test.ts`）：Statements `90.33%`、Branches `86.17%`、Functions `83.33%`、Lines `90.33%` |
+| 前端类型检查与生产构建 | `npm run build` | 通过；JavaScript chunk `1,057.02 kB`（gzip `350.19 kB`），仍有 Vite `>500 kB` 警告 |
 | 前端依赖审计 | `npm audit` | 退出码 `1`；`16 vulnerabilities`（2 low、2 moderate、10 high、2 critical），当前依赖链中部分问题无可用修复 |
 | 后端完整回归 | `$env:PYTHONPATH='.'; python -m pytest -q` | `404 passed, 4 warnings` |
 | 真实 Uvicorn/WebSocket 合成网络 smoke | `python -m scripts.check_live_websockets --host 127.0.0.1 --port 8000` | 退出码 `0`；健康检查通过，标准调弦 D2、Drop D 的 D2、钢琴 A4 三条探针均返回 `silence:false`、`stable` 和预期音名/目标 |
@@ -170,6 +170,21 @@ npm run dev
 ```
 
 Vite 将输出本地访问地址，后端默认监听 `localhost:8000`。浏览器麦克风需要 HTTPS 或 `localhost` 安全上下文及用户授权。
+
+如果本机无法绑定 8000 端口，可将后端改到其他本机端口，并在启动 Vite 前配置同一个
+WebSocket origin；例如：
+
+```powershell
+# Backend 终端
+python -m uvicorn app.main:app --host 127.0.0.1 --port 18000
+
+# Frontend 终端
+$env:VITE_BACKEND_WS_ORIGIN='ws://127.0.0.1:18000'
+npm run dev
+```
+
+`VITE_BACKEND_WS_ORIGIN` 只接受不含路径、查询或凭据的 `ws://` / `wss://` origin。
+未设置时仍使用 `ws://localhost:8000`；它不等于已经完成生产 HTTPS/WSS 验收。
 
 ## API 概览
 

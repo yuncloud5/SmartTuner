@@ -15,7 +15,7 @@ export class TunerWebSocket {
   private onOpenCallback: (() => void) | null = null
   private onCloseCallback: (() => void) | null = null
 
-  constructor(url: string = 'ws://localhost:8000/ws/tuner') {
+  constructor(url: string) {
     this.url = url
   }
 
