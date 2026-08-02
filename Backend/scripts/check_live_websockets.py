@@ -50,6 +50,7 @@ class ProbeExpectation:
     target_note: str | None = None
     target_notes: tuple[str, ...] | None = None
     string_index: int | None = None
+    minimum_analysis_seconds: float = 0.0
 
 
 def synthesize_tone(
@@ -243,6 +244,23 @@ def _probe_url(host: str, port: int, expectation: ProbeExpectation, sample_rate:
     return f"ws://{host}:{port}{expectation.path}?{urlencode(query)}"
 
 
+def minimum_analysis_samples(
+    expectation: ProbeExpectation,
+    sample_rate: int,
+) -> int:
+    """Return how much PCM must arrive before this endpoint can answer.
+
+    Each probe declares a time-domain warm-up because product analysis windows
+    can scale with the browser's actual sample rate.
+    Waiting before ``recv`` is essential: otherwise the client deadlocks after
+    4096 samples while a 48 kHz piano server is still collecting 12288 samples.
+    """
+    return max(
+        ANALYSIS_WINDOW_SIZE,
+        math.ceil(expectation.minimum_analysis_seconds * sample_rate),
+    )
+
+
 async def probe_websocket(
     host: str,
     port: int,
@@ -252,7 +270,19 @@ async def probe_websocket(
     timeout: float,
 ) -> dict[str, object]:
     """Send browser-sized PCM frames until the running endpoint reports stable."""
-    audio = synthesize_tone(expectation.frequency, sample_rate=sample_rate)
+    warmup_samples = minimum_analysis_samples(expectation, sample_rate)
+    required_frames = math.ceil(
+        (
+            warmup_samples
+            + BROWSER_FRAME_SIZE * (STABILIZER_MIN_SAMPLES - 1)
+        )
+        / BROWSER_FRAME_SIZE
+    )
+    audio = synthesize_tone(
+        expectation.frequency,
+        sample_rate=sample_rate,
+        frame_count=max(DEFAULT_FRAME_COUNT, required_frames),
+    )
     url = _probe_url(host, port, expectation, sample_rate)
     responses: list[dict[str, object]] = []
 
@@ -260,7 +290,7 @@ async def probe_websocket(
         for start in range(0, audio.size, BROWSER_FRAME_SIZE):
             frame = audio[start : start + BROWSER_FRAME_SIZE]
             await socket.send(frame.tobytes(order="C"))
-            if start + frame.size < ANALYSIS_WINDOW_SIZE:
+            if start + frame.size < warmup_samples:
                 continue
 
             raw = await asyncio.wait_for(socket.recv(), timeout=timeout)
@@ -293,7 +323,7 @@ async def run_live_smoke(
     sample_rate: int,
     timeout: float,
 ) -> list[dict[str, object]]:
-    """Run the three deterministic product-path probes in a fixed order."""
+    """Run deterministic guitar and piano product-path probes in a fixed order."""
     drop_d = ("E4", "B3", "G3", "D3", "A2", "D2")
     probes = (
         ProbeExpectation(
@@ -305,6 +335,7 @@ async def run_live_smoke(
             target_frequency=82.41,
             target_note="E2",
             string_index=6,
+            minimum_analysis_seconds=0.08,
         ),
         ProbeExpectation(
             name="guitar-drop-d-d2",
@@ -316,6 +347,16 @@ async def run_live_smoke(
             target_note="D2",
             target_notes=drop_d,
             string_index=6,
+            minimum_analysis_seconds=0.08,
+        ),
+        ProbeExpectation(
+            name="piano-a0",
+            path="/ws/piano",
+            frequency=27.5,
+            note="A0",
+            midi_note=21,
+            target_frequency=27.5,
+            minimum_analysis_seconds=0.256,
         ),
         ProbeExpectation(
             name="piano-a4",
@@ -324,6 +365,7 @@ async def run_live_smoke(
             note="A4",
             midi_note=69,
             target_frequency=440.0,
+            minimum_analysis_seconds=0.256,
         ),
     )
 

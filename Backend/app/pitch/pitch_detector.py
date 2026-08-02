@@ -34,6 +34,12 @@ class PitchDetector:
         检测频率下限（Hz），默认 50。
     fmax : float
         检测频率上限（Hz），默认 1000。
+    frame_length : int
+        YIN 单帧样本数，默认 2048。低频调用方应按最低频率和实际采样率
+        显式设置，避免同一个固定帧长在 16 kHz 可用、到 48 kHz 却不足周期。
+    center : bool
+        是否让 librosa 在帧两侧补零，默认 True 以保持直接调用者的既有行为。
+        产品实时路径会先收满自适应窗口并传 False，避免边缘补零影响低音。
 
     Examples
     --------
@@ -52,6 +58,8 @@ class PitchDetector:
         sample_rate: int = 16000,
         fmin: float = 50.0,
         fmax: float = 1000.0,
+        frame_length: int = 2048,
+        center: bool = True,
     ) -> None:
         if sample_rate <= 0:
             raise ValueError(
@@ -65,10 +73,25 @@ class PitchDetector:
             raise ValueError(
                 f"fmin 必须小于 fmax，当前值: fmin={fmin}, fmax={fmax}"
             )
+        if isinstance(frame_length, bool) or not isinstance(frame_length, int):
+            raise TypeError(
+                "frame_length 必须为正整数，"
+                f"当前类型: {type(frame_length).__name__}"
+            )
+        if frame_length <= 0:
+            raise ValueError(
+                f"frame_length 必须为正整数，当前值: {frame_length}"
+            )
+        if type(center) is not bool:
+            raise TypeError(
+                f"center 必须为 bool，当前类型: {type(center).__name__}"
+            )
 
         self._sample_rate = sample_rate
         self._fmin = fmin
         self._fmax = fmax
+        self._frame_length = frame_length
+        self._center = center
 
     @property
     def sample_rate(self) -> int:
@@ -84,6 +107,16 @@ class PitchDetector:
     def fmax(self) -> float:
         """检测频率上限（Hz）。"""
         return self._fmax
+
+    @property
+    def frame_length(self) -> int:
+        """YIN 每个分析帧使用的样本数。"""
+        return self._frame_length
+
+    @property
+    def center(self) -> bool:
+        """librosa YIN 是否对分析帧做中心补零。"""
+        return self._center
 
     def detect(self, audio: np.ndarray) -> float:
         """
@@ -136,6 +169,12 @@ class PitchDetector:
 
         audio = audio.astype(np.float32)
 
+        # YIN 在默认 ``center=True`` 时会给短音频补零。对最低音而言，补零会让
+        # “样本不足”看起来像一次合法估计并产生稳定的边界误差；实时调用方应先
+        # 收集完整窗口，因此这里对不足一帧的输入明确返回无结果。
+        if not self._center and audio.size < self._frame_length:
+            return 0.0
+
         # ---------- 静音检测 ----------
         rms = float(np.sqrt(np.mean(audio.astype(np.float64) ** 2)))
         if rms < 1e-5:
@@ -148,6 +187,8 @@ class PitchDetector:
                 fmin=self._fmin,
                 fmax=self._fmax,
                 sr=self._sample_rate,
+                frame_length=self._frame_length,
+                center=self._center,
             )
         except Exception:
             # 算法内部异常（如音频过短等），视为无法检测

@@ -29,6 +29,7 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), os.pardir))
 
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 from app.main import app
 from app.api.websocket import _bytes_to_float32
@@ -325,6 +326,31 @@ class TestWebSocketTuner:
         assert third["sample_count"] == 3
         assert third["target_note"] == "E2"
 
+    def test_websocket_tuner_keeps_d2_accurate_at_browser_48khz(
+        self,
+        client: TestClient,
+    ) -> None:
+        """钢琴低音修复不能让同一 48 kHz 麦克风下的吉他 D2 回归。"""
+        sample_rate = 48000
+        total_samples = 8192
+        t = np.arange(total_samples, dtype=np.float64) / sample_rate
+        audio = (0.8 * np.sin(2 * np.pi * 73.41619198 * t)).astype(np.float32)
+
+        with client.websocket_connect("/ws/tuner?sample_rate=48000") as ws:
+            ws.send_bytes(audio[:4096].tobytes())
+            first = ws.receive_json()
+            ws.send_bytes(audio[4096:6144].tobytes())
+            second = ws.receive_json()
+            ws.send_bytes(audio[6144:].tobytes())
+            third = ws.receive_json()
+
+        assert first["signal_state"] == "unstable"
+        assert second["signal_state"] == "unstable"
+        assert third["signal_state"] == "stable"
+        assert third["note"] == "D2"
+        input_error = 1200.0 * np.log2(third["frequency"] / 73.41619198)
+        assert abs(input_error) <= 15.0
+
     def test_websocket_json_fallback(self, client: TestClient) -> None:
         """WebSocket 发送 JSON 编码数据应被正确解析。"""
         with client.websocket_connect("/ws/tuner") as ws:
@@ -368,3 +394,39 @@ class TestPianoApi:
         assert second["signal_state"] == "unstable"
         assert third["signal_state"] == "stable"
         assert third["note"] == "A4"
+
+    def test_websocket_detects_a0_at_browser_48khz(self, client: TestClient) -> None:
+        """浏览器 48 kHz 流应使用低音安全窗口并稳定输出 A0。"""
+        sample_rate = 48000
+        window_size = 12288
+        total_samples = window_size + 4096
+        t = np.arange(total_samples, dtype=np.float64) / sample_rate
+        audio = (0.8 * np.sin(2 * np.pi * 27.5 * t)).astype(np.float32)
+
+        with client.websocket_connect("/ws/piano?sample_rate=48000") as ws:
+            ws.send_bytes(audio[:window_size].tobytes())
+            first = ws.receive_json()
+            ws.send_bytes(audio[window_size : window_size + 2048].tobytes())
+            second = ws.receive_json()
+            ws.send_bytes(audio[window_size + 2048 :].tobytes())
+            third = ws.receive_json()
+
+        assert first["signal_state"] == "unstable"
+        assert second["signal_state"] == "unstable"
+        assert third["signal_state"] == "stable"
+        assert third["note"] == "A0"
+        assert third["midi_note"] == 21
+        assert abs(third["cents_error"]) <= 10.0
+
+    def test_websocket_rejects_sample_rate_that_cannot_cover_c8(
+        self,
+        client: TestClient,
+    ) -> None:
+        """无效音域采样率应返回可操作错误并以策略错误码关闭。"""
+        with client.websocket_connect("/ws/piano?sample_rate=8000") as ws:
+            payload = ws.receive_json()
+            assert payload == {"error": "采样率无效: 采样率过低，无法覆盖钢琴 A0-C8 音域"}
+            with pytest.raises(WebSocketDisconnect) as exc_info:
+                ws.receive_json()
+
+        assert exc_info.value.code == 1008

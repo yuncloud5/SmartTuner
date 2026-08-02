@@ -39,16 +39,12 @@ logger = logging.getLogger(__name__)
 # 默认采样率（Hz）
 DEFAULT_SAMPLE_RATE: int = 16000
 
-# 分析窗口大小（采样帧数）
+# 最小分析窗口大小（采样帧数）；高采样率会由 RealTimeTuner 向上扩展。
 ANALYSIS_WINDOW_SIZE: int = 4096
 
 # 每次分析窗口向前移动的采样数。固定 hop 让稳定层的采样节奏不受
 # 浏览器 ScriptProcessor 分包大小影响。
 ANALYSIS_HOP_SIZE: int = 1024
-
-# 缓冲区大小（采样帧数），设为窗口的 2 倍以容纳滑动数据
-BUFFER_SIZE: int = ANALYSIS_WINDOW_SIZE * 2
-
 
 # ============================================================
 # WebSocket Router
@@ -106,7 +102,11 @@ async def websocket_tuner(
     # 为每个连接创建独立的调音器和缓冲区
     # 目标调弦仅影响已识别频率的匹配结果，音频直接进入原始检测路径。
     tuner = RealTimeTuner(sample_rate=sample_rate, tuning_engine=tuning_engine)
-    buffer = AudioBuffer(max_size=BUFFER_SIZE)
+    analysis_window_size = max(
+        ANALYSIS_WINDOW_SIZE,
+        tuner.analysis_window_size,
+    )
+    buffer = AudioBuffer(max_size=analysis_window_size * 2)
     stabilizer = ResultStabilizer()
     samples_since_analysis = 0
 
@@ -130,7 +130,7 @@ async def websocket_tuner(
             samples_since_analysis += audio.size
 
             # 数据不足分析窗口时跳过
-            if buffer.available < ANALYSIS_WINDOW_SIZE:
+            if buffer.available < analysis_window_size:
                 continue
 
             # 缓冲区填满后，按固定 hop 做重叠窗口分析。单个较大的音频
@@ -140,7 +140,7 @@ async def websocket_tuner(
             samples_since_analysis %= ANALYSIS_HOP_SIZE
 
             # 取出分析窗口
-            window = buffer.read_window(ANALYSIS_WINDOW_SIZE)
+            window = buffer.read_window(analysis_window_size)
 
             # 执行调音分析（在线程池中运行以避免阻塞事件循环）
             result = await asyncio.to_thread(tuner.process, window)

@@ -13,6 +13,7 @@ from scripts.check_live_websockets import (
     DEFAULT_FRAME_COUNT,
     LiveSmokeError,
     ProbeExpectation,
+    minimum_analysis_samples,
     synthesize_tone,
     validate_health_response,
     validate_stable_response,
@@ -65,6 +66,27 @@ def test_synthesize_tone_rejects_non_positive_parameters() -> None:
         synthesize_tone(0)
     with pytest.raises(ValueError, match="sample_rate"):
         synthesize_tone(440.0, sample_rate=0)
+
+
+@pytest.mark.parametrize(
+    ("sample_rate", "expected_samples"),
+    [(16000, 4096), (44100, 11290), (48000, 12288), (96000, 24576)],
+)
+def test_piano_probe_waits_for_sample_rate_aware_window(
+    sample_rate: int,
+    expected_samples: int,
+) -> None:
+    expectation = ProbeExpectation(
+        name="piano-a0",
+        path="/ws/piano",
+        frequency=27.5,
+        note="A0",
+        midi_note=21,
+        target_frequency=27.5,
+        minimum_analysis_seconds=0.256,
+    )
+
+    assert minimum_analysis_samples(expectation, sample_rate) == expected_samples
 
 
 def test_validate_stable_response_accepts_expected_product_fields() -> None:
