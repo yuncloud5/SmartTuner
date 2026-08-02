@@ -1,4 +1,4 @@
-"""REST and raw-window WebSocket contract tests for chord recognition."""
+"""REST and stabilized realtime WebSocket contract tests for chords."""
 
 from __future__ import annotations
 
@@ -24,8 +24,11 @@ def _window_size(sample_rate: int) -> int:
     return math.ceil(minimum / 1024) * 1024
 
 
-def _c_major(sample_rate: int = 16000) -> np.ndarray:
-    sample_count = _window_size(sample_rate)
+def _c_major(
+    sample_rate: int = 16000,
+    sample_count: int | None = None,
+) -> np.ndarray:
+    sample_count = sample_count or _window_size(sample_rate)
     time = np.arange(sample_count, dtype=np.float64) / sample_rate
     signal = sum(
         np.sin(2.0 * np.pi * frequency * time)
@@ -98,21 +101,32 @@ def test_chord_rest_rejects_unsupported_sample_rate(
     assert response.status_code == 422
 
 
-def test_chord_websocket_emits_raw_candidate_without_claiming_stability(
+def test_chord_websocket_requires_three_matching_hops_before_stable(
     client: TestClient,
 ) -> None:
-    audio = _c_major(sample_rate=48000)
+    window_size = _window_size(48000)
+    audio = _c_major(sample_rate=48000, sample_count=window_size + 2048)
 
     with client.websocket_connect("/ws/chord?sample_rate=48000") as ws:
-        ws.send_bytes(audio.tobytes())
-        payload = ws.receive_json()
+        ws.send_bytes(audio[:window_size].tobytes())
+        first = ws.receive_json()
+        ws.send_bytes(audio[window_size : window_size + 1024].tobytes())
+        second = ws.receive_json()
+        ws.send_bytes(audio[window_size + 1024 :].tobytes())
+        stable = ws.receive_json()
 
-    assert payload["recognized"] is True
-    assert payload["label"] == "C_major"
-    assert payload["silence"] is False
-    assert payload["analysis_window_size"] == 12288
-    assert "signal_state" not in payload
-    assert "stable" not in payload
+    assert first["signal_state"] == "unstable"
+    assert first["sample_count"] == 1
+    assert second["signal_state"] == "unstable"
+    assert second["sample_count"] == 2
+    assert stable["recognized"] is True
+    assert stable["label"] == "C_major"
+    assert stable["silence"] is False
+    assert stable["signal_state"] == "stable"
+    assert stable["stability"] == 1.0
+    assert stable["sample_count"] == 3
+    assert stable["clear_display"] is False
+    assert stable["analysis_window_size"] == 12288
 
 
 def test_chord_websocket_reports_silence_and_recovers_after_invalid_bytes(
@@ -126,6 +140,8 @@ def test_chord_websocket_reports_silence_and_recovers_after_invalid_bytes(
 
     assert payload["recognized"] is False
     assert payload["silence"] is True
+    assert payload["signal_state"] == "silence"
+    assert payload["clear_display"] is False
     assert payload["rejection_reason"] == "silence"
 
 
@@ -142,6 +158,46 @@ def test_chord_websocket_reports_text_and_non_finite_pcm_without_1011(
 
     assert payload["recognized"] is False
     assert payload["rejection_reason"] == "silence"
+
+
+def test_chord_websocket_sustained_silence_clears_display_on_third_hop(
+    client: TestClient,
+) -> None:
+    audio = np.zeros(4096 + 2048, dtype=np.float32)
+
+    with client.websocket_connect("/ws/chord?sample_rate=16000") as ws:
+        ws.send_bytes(audio[:4096].tobytes())
+        first = ws.receive_json()
+        ws.send_bytes(audio[4096:5120].tobytes())
+        second = ws.receive_json()
+        ws.send_bytes(audio[5120:].tobytes())
+        third = ws.receive_json()
+
+    assert first["clear_display"] is False
+    assert second["clear_display"] is False
+    assert third["signal_state"] == "silence"
+    assert third["clear_display"] is True
+
+
+def test_chord_websocket_history_is_isolated_per_connection(
+    client: TestClient,
+) -> None:
+    audio = _c_major(sample_count=4096 + 2048)
+
+    with client.websocket_connect("/ws/chord?sample_rate=16000") as first_ws:
+        first_ws.send_bytes(audio[:4096].tobytes())
+        first_ws.receive_json()
+        first_ws.send_bytes(audio[4096:5120].tobytes())
+        first_ws.receive_json()
+        first_ws.send_bytes(audio[5120:].tobytes())
+        assert first_ws.receive_json()["signal_state"] == "stable"
+
+    with client.websocket_connect("/ws/chord?sample_rate=16000") as second_ws:
+        second_ws.send_bytes(audio[:4096].tobytes())
+        fresh = second_ws.receive_json()
+
+    assert fresh["signal_state"] == "unstable"
+    assert fresh["sample_count"] == 1
 
 
 class _FakeChordWebSocket:

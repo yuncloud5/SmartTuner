@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from app.chord.features import MAX_CHORD_SAMPLE_RATE, MIN_CHORD_SAMPLE_RATE
 from app.chord.models import ChordResult
 from app.chord.recognizer import ChordRecognizer
+from app.realtime.chord_stabilizer import ChordStabilizationOutcome
 
 
 class ChordAnalyzeRequest(BaseModel):
@@ -88,6 +89,34 @@ def chord_result_payload(
         "analysis_window_size": analysis_window_size,
         "analysis_time_ms": round(analysis_time_ms, 6),
     }
+
+
+def chord_stabilization_payload(
+    outcome: ChordStabilizationOutcome,
+    *,
+    analysis_window_size: int,
+    analysis_time_ms: float,
+) -> dict[str, object]:
+    """Extend the raw classifier explanation with realtime display semantics.
+
+    REST stays deliberately stateless and uses :func:`chord_result_payload`.
+    Only the WebSocket response declares temporal stability, so a caller can
+    never mistake one successful analysis window for a settled live result.
+    """
+    payload = chord_result_payload(
+        outcome.result,
+        analysis_window_size=analysis_window_size,
+        analysis_time_ms=analysis_time_ms,
+    )
+    payload.update(
+        {
+            "signal_state": outcome.signal_state.value,
+            "stability": outcome.stability,
+            "sample_count": outcome.sample_count,
+            "clear_display": outcome.clear_display,
+        }
+    )
+    return payload
 
 
 @router.post("/analyze", response_model=ChordAnalysisResponse)

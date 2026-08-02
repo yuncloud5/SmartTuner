@@ -68,6 +68,10 @@ def _valid_chord_payload() -> dict[str, object]:
     return {
         "recognized": True,
         "silence": False,
+        "signal_state": "stable",
+        "stability": 1.0,
+        "sample_count": 3,
+        "clear_display": False,
         "label": "C_major",
         "root": "C",
         "quality": "major",
@@ -130,7 +134,7 @@ def test_synthesize_chord_matches_browser_protocol() -> None:
     assert float(np.max(np.abs(audio))) <= 0.65
 
 
-def test_validate_chord_response_accepts_ranked_raw_candidate() -> None:
+def test_validate_chord_response_accepts_ranked_stable_candidate() -> None:
     validate_chord_response(_valid_chord_payload(), _chord_expectation())
 
 
@@ -142,6 +146,10 @@ def test_validate_chord_response_accepts_ranked_raw_candidate() -> None:
         ("label", "C_minor"),
         ("root", "D"),
         ("quality", "minor"),
+        ("signal_state", "unstable"),
+        ("stability", 1.1),
+        ("sample_count", 2),
+        ("clear_display", True),
         ("confidence", "0.72"),
         ("candidates", []),
         ("rejection_reason", "ambiguous"),
@@ -155,6 +163,18 @@ def test_validate_chord_response_rejects_contract_mismatch(
 ) -> None:
     payload = _valid_chord_payload()
     payload[field] = value
+
+    with pytest.raises(LiveSmokeError, match="chord-c-major"):
+        validate_chord_response(payload, _chord_expectation())
+
+
+@pytest.mark.parametrize(
+    "field",
+    ["signal_state", "stability", "sample_count", "clear_display"],
+)
+def test_validate_chord_response_requires_temporal_fields(field: str) -> None:
+    payload = _valid_chord_payload()
+    payload.pop(field)
 
     with pytest.raises(LiveSmokeError, match="chord-c-major"):
         validate_chord_response(payload, _chord_expectation())

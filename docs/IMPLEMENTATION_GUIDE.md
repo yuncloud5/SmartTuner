@@ -7,7 +7,7 @@
 
 它不是一份只讲类名的 API 手册。阅读时请始终沿着一条真实数据流追踪：乐器发声，浏览器取得 PCM，后端识别频率，业务层解释结果，稳定器决定是否展示，前端更新界面。
 
-本文以当前仓库代码为准。当前已实现吉他单音调音、钢琴单音识别、对应实时页面、统一离线评估框架，以及 24 类大/小三和弦的逐窗后端基线。和弦时间稳定化、前端实时页面、练习、评分与历史仍未实现；后文会把现有和弦代码与 Stage 3 之后的设计建议严格分开。
+本文以当前仓库代码为准。当前已实现吉他单音调音、钢琴单音识别、24 类大/小三和弦逐窗分类、三种实时页面、和弦时间稳定化与统一离线评估框架。和弦练习、评分、历史和公开/真实数据量化仍未实现；后文会把现有功能与 Stage 4 之后的建议严格分开。
 
 相关文档：
 
@@ -50,7 +50,7 @@ flowchart LR
 
 稳定不等于正确。一个错误音高只要连续出现，也可能成为稳定结果。真正的正确性还取决于声源、房间、麦克风、采样率和检测算法。
 
-### 1.2 当前和弦逐窗后端链
+### 1.2 当前和弦实时链
 
 ```mermaid
 flowchart LR
@@ -62,10 +62,15 @@ flowchart LR
     F --> G["24 个等权三和弦模板"]
     G --> H["余弦相似度排序"]
     H --> I["相似度、和弦音占比、分差和置信启发值拒识"]
-    I --> J["REST / 原始窗口 WebSocket / 离线评估器"]
+    I --> J{"使用场景"}
+    J --> K["REST / 离线评估器<br/>保留逐窗无状态结果"]
+    J --> L["ChordStabilizer<br/>5 窗投票、置信门限、切换滞回"]
+    L --> M["stable / unstable / silence 协议"]
+    M --> N["Chord Pinia Store<br/>稳定结果与当前候选分层"]
+    N --> O["实时和弦页面"]
 ```
 
-这条链和 YIN 平行，不先求一个主频。当前输出只回答“这个窗口最像哪个基础三和弦，证据有多强”；它不回答“连续多久都稳定”，因此不能直接把 WebSocket 的一帧结果当成 UI 的稳定结果。
+这条链和 YIN 平行，不先求一个主频。`ChordRecognizer` 只回答“这个窗口最像哪个基础三和弦，证据有多强”；`ChordStabilizer` 再回答“连续窗口是否足以更新主显示”。REST 和离线评估故意绕过稳定器，便于隔离逐窗算法；只有 WebSocket 持有连接级历史。
 
 ### 1.3 离线评估链
 
@@ -160,7 +165,7 @@ cents = 1200 × log2(actual_frequency / target_frequency)
 
 YIN 估计一个主频，适合一次只有一个主要基频的输入。和弦包含多个同时存在的音高，不能把`单个 f0`简单映射成和弦。当前和弦基线因此改走 STFT 功率谱和 12 维色度，再和 24 类模板比较；它还输出拒识原因和置信启发值，而不是把所有声音强制归类。
 
-钢琴页面仍只能识别单键。虚拟键盘高亮只是 YIN 单音结果的可视化，不会自动切换到和弦算法，也不是可点击发声的电子琴。和弦后端当前没有时间投票和页面，所以“逐窗分类存在”与“实时和弦功能可演示”仍是两个状态。
+钢琴页面仍只能识别单键。虚拟键盘高亮只是 YIN 单音结果的可视化，不会自动切换到和弦算法，也不是可点击发声的电子琴。和弦页走独立的 STFT/色度 WebSocket；两页共享麦克风采集思想，但算法、协议类型和 Pinia 状态互不混用。
 
 ## 3. 推荐阅读顺序
 
@@ -172,8 +177,8 @@ YIN 估计一个主频，适合一次只有一个主要基频的输入。和弦�
 4. [stabilizer.py](../Backend/app/realtime/stabilizer.py) 与 [note_stabilizer.py](../Backend/app/realtime/note_stabilizer.py)：为什么界面不直接显示每一帧。
 5. [buffer.py](../Backend/app/realtime/buffer.py) 和吉他/钢琴 API：单音实时状态怎样挂到 REST 与 WebSocket。
 6. 按 [models.py](../Backend/app/chord/models.py) → [features.py](../Backend/app/chord/features.py) → [classifier.py](../Backend/app/chord/classifier.py) → [recognizer.py](../Backend/app/chord/recognizer.py) 阅读和弦逐窗链。
-7. 阅读[和弦 REST](../Backend/app/api/chord.py)和[和弦 WebSocket](../Backend/app/api/chord_websocket.py)，理解同一识别器怎样服务两种协议，以及为什么 WebSocket 暂时不返回 stable。
-8. 前端按 `microphone.ts → types → WebSocket client → store → view → component` 阅读。
+7. 阅读 [chord_stabilizer.py](../Backend/app/realtime/chord_stabilizer.py)、[和弦 REST](../Backend/app/api/chord.py)和[和弦 WebSocket](../Backend/app/api/chord_websocket.py)，理解为什么 REST 保持无状态而 WebSocket 才返回 stable。
+8. 前端按 `microphone.ts → types/chord.ts → chord_websocket.ts → stores/chord.ts → Chord.vue` 阅读。
 9. 最后读 `Backend/app/evaluation/`，理解产品结果怎样变成可追溯实验结果。
 
 仓库目录中的职责如下：
@@ -181,7 +186,7 @@ YIN 估计一个主频，适合一次只有一个主要基频的输入。和弦�
 | 目录 | 当前职责 | 不要误解为 |
 | --- | --- | --- |
 | `Backend/app/audio/` | 音频预处理和本机录音辅助 | 浏览器产品链由 `AudioRecorder` 采音 |
-| `Backend/app/chord/` | 规范标签、STFT 色度、模板排序、拒识和逐窗编排 | 已经完成实时稳定化或前端页面 |
+| `Backend/app/chord/` | 规范标签、STFT 色度、模板排序、拒识和逐窗编排 | 持有跨窗口时间状态 |
 | `Backend/app/pitch/` | YIN 单音主频检测 | 和弦分类器 |
 | `Backend/app/music/` | 音乐数学换算 | 时序稳定器 |
 | `Backend/app/tuning/` | 吉他目标弦匹配和高低判定 | 从音频直接检测频率 |
@@ -479,7 +484,42 @@ similarity = x · t
 
 这种分层保留了两个替换接缝：以后可以替换特征提取器或分类器，只要继续输出同一个 `ChordResult`；REST、WebSocket 和评估器不需要知道内部是模板、传统机器学习还是轻量神经网络。
 
-### 4.10 REST 与 WebSocket
+### 4.10 和弦时间稳定器
+
+实现文件：[chord_stabilizer.py](../Backend/app/realtime/chord_stabilizer.py)
+
+稳定器放在 `ChordRecognizer` 之后，而不是让分类器保存历史。这样写有三个原因：
+
+1. 固定 PCM 窗口永远产生固定逐窗结果，离线评估可重复；
+2. 时间策略可以用手写 `ChordResult` 序列测试，不必每次合成音频；
+3. 标签抖动时可以先判断是频谱分类错，还是投票策略太敏感。
+
+默认历史为最近 5 个窗口，至少 3 个同标签窗口才允许 stable。算法步骤是：
+
+```text
+ChordResult
+  → 再检查 confidence >= 0.55
+  → recognized 结果写入标签票；拒识写入一个显式空票
+  → 统计 5 窗内的主导标签；票数相同时偏向最新窗口
+  → 主导标签至少 3 票，并且最新窗口也属于主导标签
+  → 对同标签窗口的 confidence/similarity/margin/ratio 取中位数
+  → 输出 stable；否则输出 unstable 和本窗口原始候选
+```
+
+“最新窗口也必须属于主导标签”就是切换滞回。比如 C 已稳定后出现 G：前两个 G 只让协议进入 unstable，前端仍保留 C；第三个 G 到来后，5 窗中形成 `C,C,G,G,G`，G 才成为新的 stable。这样既不会因一个离群帧换标签，也不会让旧 C 的多数票在用户已经开始弹 G 时继续伪装成当前稳定输入。
+
+拒识窗口不是简单忽略，而是作为空票占据历史位置。否则 C 的旧三票会永远留在队列里，静音后只来一个 C 就可能立即恢复 stable。所有未识别窗口共用一个连续计数器，当前窗口的拒识原因只决定本次 `signal_state`：
+
+- 连续 3 个 `silence`：返回 `signal_state=silence, clear_display=true`；
+- 连续 3 个非静音拒识：返回 `signal_state=unstable, clear_display=true`；
+- 静音和非静音拒识交替时仍会累计；第 3 个未识别窗口按它自己的原因返回 silence 或 unstable，同时清屏；
+- 只有 1–2 个静音或拒识：主显示暂时保留；
+- 两次分析间隔超过 0.5 秒：先丢弃旧票，再把当前窗口作为第 1 票；
+- 每个 WebSocket 连接创建一个稳定器，断开时 reset，连接之间绝不共享票数。
+
+`stability` 不是分类概率，而是“主导票一致性 × 达到 3 票门槛的进度”。分类可信度看 `confidence`，时间一致性看 `stability`，两者不能混写成同一个准确率。
+
+### 4.11 REST 与 WebSocket
 
 入口文件：
 
@@ -502,16 +542,16 @@ similarity = x · t
 | POST | `/api/piano/analyze` | 否 | 单次钢琴窗口分析 |
 | WS | `/ws/piano` | 是 | 钢琴实时单音 |
 | POST | `/api/chord/analyze` | 否 | 单次和弦窗口与显式拒识 |
-| WS | `/ws/chord` | 只有音频缓冲，没有分类稳定状态 | 连续输出原始窗口候选 |
+| WS | `/ws/chord` | 是 | 连续输出逐窗解释和时间稳定状态 |
 
-REST 适合调试固定数组，因为一次请求对应一次结果。单音 WebSocket 持有缓冲区、稳定器和静音计数；Stage 2 和弦 WebSocket 只持有缓冲区，时间投票和滞回将在 Stage 3 加入。
+REST 适合调试固定数组，因为一次请求对应一次结果。三种 WebSocket 都持有连接级缓冲和稳定状态；和弦 WebSocket 另外在任意消息内部按 1024 样本边界切分，避免浏览器一次发送 2048 样本时漏掉跨过的 hop。
 
 WebSocket 主协议是单声道 `float32 little-endian` 二进制。吉他连接还接受查询参数：
 
 - `sample_rate`：解释 PCM 的真实采样率；
 - `target_notes`：JSON 编码的目标音名数组。
 
-有结果时响应必须明确包含 `silence: false`。静音响应包含 `silence: true` 和 `clear_display`。这个显式判别字段防止成功负载被 JavaScript 的宽松真假值误判成静音。
+有结果时响应必须明确包含 `silence: false`。静音响应包含 `silence: true` 和 `clear_display`。和弦 WS 还包含 `signal_state`、`stability`、`sample_count` 和 `clear_display`；同一负载继续保留根音、性质、前三候选和拒识原因，因此前端既能展示当前候选，也能决定是否更新稳定主结果。
 
 当前 API 边界并不完全统一：
 
@@ -536,11 +576,12 @@ WebSocket 主协议是单声道 `float32 little-endian` 二进制。吉他连接
 `main.ts` 创建 Vue 应用，安装 Pinia、Vue Router 和 Element Plus。`App.vue` 只提供路由出口。当前路由有：
 
 - `/`：吉他调音；
-- `/piano`：钢琴单音。
+- `/piano`：钢琴单音；
+- `/chord`：实时和弦识别。
 
-路由使用 history 模式。以后生产部署时，Web 服务器必须把未知前端路径回退到 `index.html`，否则直接刷新 `/piano` 会得到 404。
+路由使用 history 模式。以后生产部署时，Web 服务器必须把未知前端路径回退到 `index.html`，否则直接刷新 `/piano` 或 `/chord` 会得到 404。
 
-页面目前同步导入。主 JavaScript chunk 已超过 1 MB，新增和弦与练习页面前应改为路由懒加载。
+页面目前同步导入。加入和弦页后主 JavaScript chunk 约 1.06 MB，构建会给出超过 500 kB 的警告；新增练习页前应改为路由懒加载或手工分包。
 
 ### 5.2 浏览器麦克风采集
 
@@ -587,6 +628,7 @@ Web Audio 的输入缓冲可能被下一次回调复用。直接把原引用异�
 
 - [websocket.ts](../Frontend/src/api/websocket.ts)
 - [piano_websocket.ts](../Frontend/src/api/piano_websocket.ts)
+- [chord_websocket.ts](../Frontend/src/api/chord_websocket.ts)
 
 吉他客户端负责：
 
@@ -596,12 +638,14 @@ Web Audio 的输入缓冲可能被下一次回调复用。直接把原引用异�
 - 最多 5 次线性延迟重连；
 - 显式关闭。
 
-钢琴客户端更简单：
+钢琴与和弦客户端更简单：
 
 - 不自动重连；
 - 精确发送 typed-array view 对应的字节区间；
 - JSON 错误交给页面；
 - 重复关闭不重复操作底层 socket。
+
+和弦客户端还会对解析后的未知 JSON 执行运行时结构校验。缺字段、错误类型、非法枚举或`recognized / silence / signal_state`互相矛盾时，不把数据交给 store，而是触发可见错误并清理会话。
 
 两者目前不是完全等价的协议实现。钢琴发送依赖浏览器平台的 typed-array 字节序，主流平台通常是 little-endian，但没有吉他客户端那样明确。
 
@@ -611,7 +655,7 @@ Web Audio 的输入缓冲可能被下一次回调复用。直接把原引用异�
 
 页面层把“会话仍活动但 socket 正在重连”与“会话已停止”分开：意外关闭时保留当前麦克风和停止按钮，显示重连提示；只有显式停止才释放两类资源。开始入口也以麦克风或客户端引用是否存在作为最后一道守卫。因此，`远端关闭 → 用户点击按钮 → 重连计时器触发`不会创建第二个麦克风/客户端。客户端直接测试和页面组件测试分别锁定计时器与会话状态两层契约。
 
-两个页面都通过 [backend.ts](../Frontend/src/config/backend.ts) 构造连接地址。默认 origin
+三个页面都通过 [backend.ts](../Frontend/src/config/backend.ts) 构造连接地址。默认 origin
 仍是 `ws://localhost:8000`；本机端口被占用或系统保留时，可在启动 Vite 前设置
 `VITE_BACKEND_WS_ORIGIN=ws://127.0.0.1:18000`，无需修改产品源码。构造器只接受
 `ws://` 或 `wss://` 的纯 origin，不接受相对地址、HTTP 协议、路径、查询或凭据，避免
@@ -630,6 +674,7 @@ Web Audio 的输入缓冲可能被下一次回调复用。直接把原引用异�
 
 - [tuner.ts](../Frontend/src/types/tuner.ts)
 - [piano.ts](../Frontend/src/types/piano.ts)
+- [chord.ts](../Frontend/src/types/chord.ts)
 
 类型使用 `silence` 作为判别字段：
 
@@ -645,7 +690,7 @@ type Result = StableOrUnstableResult | SilenceResult
 
 判断静音时必须写成 `value.silence === true`。如果写成`没有 silence 字段就算静音`，成功响应会因为 `silence: false` 或字段解析问题被错误清屏。
 
-TypeScript 只能约束编译时。当前客户端对服务端 JSON 没有运行时 schema 校验，合法 JSON 中的缺字段或错误类型仍可能进入 store。未来共享协议时可加入 Zod 等运行时校验，但应先统一后端错误格式。
+TypeScript 只能约束编译时。吉他和钢琴客户端当前仍以编译期类型断言解析 JSON；和弦客户端已经用 `isChordWebSocketResponse()` 检查数值范围、整数、枚举、候选结构和跨字段一致性。它是手写守卫而不是完整 JSON Schema，后续统一协议时仍应考虑共享 schema 或 Zod，避免三条客户端长期分叉。
 
 ### 5.5 Pinia 中的双层状态
 
@@ -653,8 +698,9 @@ TypeScript 只能约束编译时。当前客户端对服务端 JSON 没有运行
 
 - [tuner store](../Frontend/src/stores/tuner.ts)
 - [piano store](../Frontend/src/stores/piano.ts)
+- [chord store](../Frontend/src/stores/chord.ts)
 
-两个 store 都把状态分成两层：
+三个 store 都把状态分成两层：
 
 1. 最近一次可信的 stable 结果。
 2. 此刻的信号状态，例如 unstable、短静音、长静音。
@@ -669,7 +715,7 @@ TypeScript 只能约束编译时。当前客户端对服务端 JSON 没有运行
 
 这比`每个消息覆盖整个页面`更适合乐器输入。拨弦后的自然衰减不会立刻把用户刚看到的结果擦掉。
 
-这个模型也适合未来和弦页：保留`最后稳定和弦`，另显示`当前候选与置信度`。
+和弦 store 在此基础上明确保存两组字段：`label/root/quality/confidence` 是最后 stable；`candidateLabel/candidateRoot/candidateQuality/candidateConfidence` 是当前窗口候选。unstable 只更新候选和提示，`clear_display=true` 才清空 stable，因此页面不会把“当前最像 G”错误显示成“G 已稳定”。
 
 ### 5.6 吉他页面会话
 
@@ -732,6 +778,29 @@ TypeScript 只能约束编译时。当前客户端对服务端 JSON 没有运行
 钢琴音频帧回调同时校验生命周期版本和麦克风实例，并只捕获本次会话自己的 socket。第一轮会话的迟到帧不能进入第二轮连接。页面测试还固定了麦克风授权未决时卸载、重复启动、拒绝授权和旧 socket 回调隔离；这些规则与吉他页保持一致，但两页尚未抽成共享会话组合函数。
 
 YIN 只估计一个主频，多键输入仍可能稳定显示其中某个分量。页面因此直接提示：这种单音读数不表示和弦识别成功。这个提示防止把能力边界误当成功能，但它不是多音检测器或和弦拒识算法；真实双音和三和弦行为仍要按验收表记录为限制。
+
+### 5.9 和弦实时页面
+
+实现文件：
+
+- [Chord.vue](../Frontend/src/views/Chord.vue)
+- [chord_websocket.ts](../Frontend/src/api/chord_websocket.ts)
+- [chord.ts 类型](../Frontend/src/types/chord.ts)
+- [chord.ts store](../Frontend/src/stores/chord.ts)
+
+启动顺序与钢琴页相同：先验证后端 origin，再申请麦克风，取得实际 `AudioContext.sampleRate`，把它放进 `/ws/chord` 查询参数，最后建连。音频回调同时捕获本次生命周期版本、麦克风实例和 socket；旧会话的迟到帧不能进入新连接。用户停止、后端错误、协议错误、连接错误、远端关闭和组件卸载都会先摘除资源引用，再幂等关闭 socket 与麦克风。
+
+页面展示逻辑故意不把所有字段揉成一个标签：
+
+- 主标题显示最后 stable 的`根音 + 大/小三和弦`；
+- 根音、性质和置信度来自同一个 stable 结果；
+- unstable 且本窗被分类时，单独显示“候选”，主标题仍保留旧 stable；
+- unstable 且被拒识时，按 `rejection_reason` 给出可理解提示；
+- 短静音保留旧 stable，持续静音或持续拒识按后端 `clear_display` 清空；
+- 当前票数、stable/unstable/silence 和连接状态始终可见；
+- 前三候选用于解释本窗口为什么倾向某个和弦，不用于前端自行投票。
+
+稳定规则只在后端存在。前端如果再实现第二套投票，同一音频可能出现“后端认为已稳定、页面仍等待”或相反的双重状态机，调试会变得不可追溯。
 
 ## 6. 统一离线评估怎样写
 
@@ -928,7 +997,8 @@ confusion_matrix.csv
 | `test_piano.py` | A0-C8、120 ms 短音、强泛音单音与音符稳定器 | 真实钢琴 |
 | `test_api.py` | TestClient 内的 REST/WS 契约 | 浏览器和实际端口 |
 | `test_chord.py` | 24 类、转位、采样率、特征、模板与拒识 | public/real 和弦准确率 |
-| `test_chord_api.py` | 和弦 REST、文本/非法/非有限 WS、断开恢复和固定 hop | 时间稳定化与前端页面 |
+| `test_chord_stabilizer.py` | 5 窗投票、置信门限、切换滞回、拒识/静音清屏与间隔重置 | 分类标签本身正确 |
+| `test_chord_api.py` | 和弦 REST、稳定 WS、连接隔离、文本/非法/非有限输入和固定 hop | 浏览器与真实乐器 |
 | `test_evaluation.py` | 清单、指标、注册、回滚和 CLI | public/real 数据表现 |
 | `test_diagnostic_scripts.py` | 诊断脚本导入边界和错误输出 | PyTorch、PortAudio 健康 |
 | `test_live_websocket_smoke.py` | L3 探针的 PCM 形状和响应契约 | 实际端口、浏览器或乐器 |
@@ -940,8 +1010,10 @@ confusion_matrix.csv
 - `microphone.test.ts`：权限拒绝、实际采样率、帧复制、启动失败清理、幂等停止。
 - `websocket.test.ts`：吉他连接、JSON、little-endian 音频、意外断线重连、显式停止取消待执行重连、连接中 Promise 复用和旧 socket 迟到事件隔离。
 - `piano_websocket.test.ts`：连接、JSON、错误、typed-array view 和幂等关闭。
+- `chord_websocket.test.ts`：连接、精确字节、幂等关闭，以及合法 JSON 的运行时 schema 和跨字段一致性。
 - `Tuner.test.ts`：启动、停止、卸载、旧会话隔离、重复启动、重连窗口的单一活动会话、stable/unstable/silence 和错误清理。
 - `Piano.test.ts`：启动、停止、卸载、授权拒绝/未决、旧会话音频与消息隔离、重复启动、状态转换、连接错误、远端关闭和多键输入边界提示。
+- `Chord.test.ts`：实际采样率、帧转发、稳定和弦切换、弱信号保留/清屏、后端错误、远端关闭、停止、卸载、授权未决/拒绝和重复启动。
 
 这些测试能证明状态机按伪输入工作，不能证明 Chrome/Edge 真实权限、声卡、Web Audio 调度或网络。
 
@@ -972,10 +1044,10 @@ $env:PYTHONPATH='.'
 python -m scripts.check_live_websockets --host 127.0.0.1 --port 8000
 ```
 
-脚本先检查健康接口，再向真实 TCP WebSocket 发送浏览器同形状的 `2048` 样本、`float32 little-endian` 合成帧。单音部分严格验证标准调弦 D2、Drop D 的 D2、钢琴 A0 和钢琴 A4：除预期音名/目标外，还检查完整稳定响应字段、JSON 类型、有限数值、`3–5` 个稳定样本、首次稳定结果的 ±4 cents 状态语义，以及频率、目标频率和音分之间一致。Stage 2 又加入 C major 三和弦探针，检查根音、性质、规范标签、前三候选、拒识字段和分析窗口，并反向断言响应不能出现 `stable` 或 `signal_state`。`2026-08-02` 当前实现已在 16/48/96 kHz 的临时 Uvicorn 进程上跑过这五条探针。它没有启动浏览器、请求麦克风权限或听取真实乐器，所以只能作为 L3 合成链路证据。
+脚本先检查健康接口，再向真实 TCP WebSocket 发送浏览器同形状的 `2048` 样本、`float32 little-endian` 合成帧。单音部分严格验证标准调弦 D2、Drop D 的 D2、钢琴 A0 和钢琴 A4：除预期音名/目标外，还检查完整稳定响应字段、JSON 类型、有限数值、`3–5` 个稳定样本、首次稳定结果的 ±4 cents 状态语义，以及频率、目标频率和音分之间一致。C major 探针会一直发送到和弦响应达到 stable，再检查根音、性质、规范标签、前三候选、拒识字段、分析窗口、3–5 票、稳定度和不清屏语义。`2026-08-02` Stage 3 当前实现已在 16/48/96 kHz 的临时 Uvicorn 进程上跑过这五条探针。它没有请求麦克风权限或听取真实乐器，所以只能作为 L3 合成链路证据。
 
 仓库记录的 `305 passed` 是 Stage 0 快照，Stage 1 在加入前端生命周期工作后曾为
-`348 passed`，加入严格 L3 smoke 契约测试后曾为 `404 passed`，采样率感知窗口回归后为 `439 passed`；Stage 2 最终完整回归为 `497 passed, 4 warnings`。Stage 2 的 42 项和弦算法/API 聚焦测试还用 Python 标准库 `trace` 检查了行覆盖：`app.chord.*` 为 `84%–97%`，和弦 REST `94%`，和弦 WS `89%`。当前环境没有 `pytest-cov/coverage.py`，这个口径不能和前端 V8 覆盖率混写。引用数字时要同时写日期、阶段、命令和工具，不能把历史数字描述成刚刚复跑。
+`348 passed`，加入严格 L3 smoke 契约测试后曾为 `404 passed`，采样率感知窗口回归后为 `439 passed`；Stage 2 最终完整回归为 `497 passed, 4 warnings`。Stage 3 当前完整回归为 `522 passed, 4 warnings`；前端为 `67 passed`，V8 Statements/Lines `91.73%`、Branches `86.71%`、Functions `87.50%`，生产构建通过并保留大 chunk 警告。Stage 3 又用 Python 标准库 trace 聚焦稳定器和和弦 API 的 27 项测试，得到 `chord_stabilizer.py 99%`、和弦 REST `95%`、和弦 WS `89%`。Stage 2 的 `app.chord.* 84%–97%` 是当时分类链口径；当前环境没有 `pytest-cov/coverage.py`，因此不能把不同阶段的 trace 与前端 V8 覆盖率混写。
 
 ## 8. 出问题时按数据流调试
 
@@ -1053,7 +1125,8 @@ cents = 1200 × log2(actual / target)
 3. `low_similarity`：打印 12 维色度和前三候选；检查采样率、整体偏调、录音是否真的是大小三和弦。
 4. `low_chord_tone_ratio`：观察能量是否分散到过多 pitch class，常见原因是噪声、打击瞬态或输入包含七音/挂留音。
 5. `ambiguous`：比较第一和第二候选；转位本身不应改变类别，但缺音、强低音或延音叠加可能让两个模板过近。
-6. 标签正确但频繁跳动：这是 Stage 3 的时间稳定问题，不应通过让单窗分类器记住历史来修复。
+6. 原始标签正确但协议长期 unstable：检查最近 5 窗标签、空票、`sample_count`、最新窗口是否与主导标签一致，以及两窗间隔是否超过 0.5 秒；不要通过让单窗分类器记住历史来修复。
+7. 协议已经 stable 但页面不更新：检查浏览器运行时 schema 守卫、`stores/chord.ts` 的 stable 分支和旧 socket 身份保护；不要在页面再加第二套投票。
 
 为了分清特征问题和分类问题，可以直接把手写 12 维 chroma 传给 `ChordTemplateClassifier.classify()`；如果模板排名正确，再回到 `StftChromaExtractor` 检查频谱、色度和采样率。
 
@@ -1131,55 +1204,45 @@ python scripts/list_audio_devices.py
 
 先固定 24 个规范标签，再实现窗口计算、STFT 色度、模板排名和拒识。用全部 24 类、转位、静音、噪声、单音和非目标和弦写测试；最后才接 REST、WebSocket 和评估注册表。
 
-完成标志：同一个 `ChordRecognizer` 被三条入口复用，响应能解释“为什么接受或拒绝”，且任何逐窗结果都没有被错误标成 stable。
+完成标志：同一个 `ChordRecognizer` 被三条入口复用，响应能解释“为什么接受或拒绝”，且 REST/离线结果没有被错误标成 stable。
 
-## 10. 尚未完成功能应该怎样接
+### 里程碑 10：把逐窗和弦变成实时功能
 
-本节是 Stage 3 之后的建议设计，不是当前实现。
+先对手写 `ChordResult` 序列实现 5 窗投票、3 票门限、切换滞回、空票、静音/拒识清屏和超时重置，再把稳定器接入连接级 WebSocket。前端按`运行时类型守卫 → WebSocket client → 双层 store → 页面`实现，主显示只能由 stable 更新。
 
-### 10.1 和弦时间稳定化
+完成标志：后端固定序列、WebSocket 连接隔离、前端快速切换/弱信号/资源清理测试通过；真实端口上的合成 C major 能在 16/48/96 kHz 达到 stable；页面路由和初始渲染在浏览器中无错误。
 
-Stage 2 已经输出每个原始窗口的候选、相似度、分差和拒识原因。Stage 3 不应修改 `ChordTemplateClassifier` 来保存历史，而应在它之后增加独立、可用纯序列测试的稳定器：
+## 10. Stage 4 之后的功能应该怎样接
+
+Stage 3 的时间稳定化与实时和弦页已经实现，具体逻辑见 4.10 和 5.9。本节只描述尚未完成的评估校准、共享会话重构和练习闭环，不能当作当前功能。
+
+### 10.1 用 Stage 4 数据校准稳定参数
+
+当前 5 窗、3 票、0.55 置信门限、0.5 秒间隔和连续 3 次清屏是工程基线，不是隔离公开数据上的最优参数。Stage 4 应记录逐窗结果与时间戳，比较至少两组窗口/门限组合：
 
 ```mermaid
 flowchart LR
-    A["ChordResult 原始候选"] --> B["最近 N 窗投票"]
-    B --> C["置信与分差门限"]
-    C --> D["进入/退出滞回"]
-    D --> E["短拒识保留、长静音清屏"]
-    E --> F["stable / unstable / silence 协议"]
+    A["隔离开发集逐窗结果"] --> B["候选窗口/票数/门限组合"]
+    B --> C["抖动次数、错误稳定次数"]
+    B --> D["首次稳定与切换延迟"]
+    C --> E["选择参数"]
+    D --> E
+    E --> F["独立测试集一次性评估"]
 ```
 
-建议先固定以下语义：
+参数选择不能只看准确率。过强稳定会减少抖动但增加切换延迟；过弱稳定会更快却产生错误 stable。论文至少同时报告 Macro-F1、错误稳定次数、每分钟标签切换数、首次稳定 P50/P95 和和弦切换 P50/P95。
 
-- 至少多少个窗口同类才进入 stable；
-- 和弦切换需要多少连续新类窗口；
-- `ambiguous` 和短静音是保留最近 stable，还是立即降级；
-- 多久无可靠结果才 `clear_display`；
-- 分析间隔过长时是否清空历史；
-- 原始候选与最后 stable 如何同时传给页面。
+### 10.2 抽取共享实时会话
 
-先对手写 `ChordResult` 序列测试这些规则，再把稳定器装入 `/ws/chord`。REST 继续保持无状态，方便用固定数组定位单窗算法。
-
-### 10.2 和弦实时页面
-
-前端可复用`最后 stable 结果 + 当前信号质量`模型，但不应复制第三套完整会话代码。先抽取：
+吉他、钢琴、和弦现在各有一套页面生命周期代码。Stage 5 新增练习页前，可在测试保护下抽取共享 composable：
 
 - 统一 WebSocket URL 构造；
 - 麦克风与生命周期版本；
 - socket 对象身份；
 - 错误和停止清理；
-- 运行时协议校验。
+- 运行时协议校验适配器。
 
-和弦页面展示：
-
-- 最后稳定和弦；
-- 当前置信度；
-- 当前候选；
-- stable、unstable、silence；
-- 连接与重连状态。
-
-后端负责投票、阈值和滞回，前端负责呈现。不要让两端各自决定`什么时候算稳定`。
+先让现有三页全部复用同一组生命周期测试，再删除重复代码。不要先抽象再猜接口；吉他的自动重连策略与钢琴/和弦的失败即停止仍然不同，共享层必须保留这种产品差异。
 
 ### 10.3 和弦练习、评分与历史
 
@@ -1217,7 +1280,7 @@ stateDiagram-v2
 1. 页面支持显式 WebSocket origin，但尚未完成动态同源推导、局域网设备和生产 HTTPS/WSS 验收。
 2. 后端 CORS 是允许所有来源的开发配置。
 3. 浏览器仍使用已废弃的 `ScriptProcessorNode`。
-4. 两种 WebSocket 客户端都只解析 JSON，没有运行时 schema 校验。
+4. 吉他和钢琴 WebSocket 客户端仍只有编译期类型断言；和弦客户端已有手写运行时 schema 守卫，但三者尚未统一。
 5. 钢琴 WS 二进制发送没有像吉他那样显式指定 little-endian。
 6. 吉他与钢琴的非法字节、兜底错误和稳定器间隔语义不一致。
 7. 吉他与钢琴单音 WS 的超大数据包最多触发一次分析；和弦 WS 已逐 hop 处理，三条链尚未统一。
@@ -1232,10 +1295,10 @@ stateDiagram-v2
 16. 现有评估输出目录没有跨进程发布锁。
 17. 仓库没有 public/real 数据集和对应量化结果。
 18. 钢琴基础实机识别由用户决定按通过推进，但完整 27 音、20 次启停、环境、音分和延迟表仍未完成，不能补造量化值。
-19. 和弦逐窗算法、REST、WebSocket 和评估适配已经实现，但没有时间稳定器、前端页面、练习、评分或历史。
+19. 和弦逐窗算法、REST、稳定 WebSocket、前端页面和评估适配已经实现；练习、评分、历史与真实乐器和弦验收尚未完成。
 20. 和弦 `confidence` 是相似度和候选分差构成的启发值，不是校准概率；阈值也没有在隔离公开开发集上调优。
 21. 和弦固定 A440 色度格，不补偿真实乐器整体偏调；是否增加 tuning compensation 需要 Stage 4 对比实验。
-22. Stage 2 的 24 类、转位和运行中网络证据来自合成/固定夹具，不是公开或真实乐器 Macro-F1，也不是端到端稳定显示延迟。
+22. Stage 3 的 24 类、转位、稳定器和运行中网络证据主要来自合成/固定夹具；浏览器只验了路由与渲染，没有申请麦克风。它们不是公开或真实乐器 Macro-F1，也不是端到端稳定显示延迟。
 
 ## 12. 初学者可以动手回答的十个问题
 

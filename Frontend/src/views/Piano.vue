@@ -1,6 +1,6 @@
 <template>
   <main class="piano-view">
-    <nav><RouterLink to="/">吉他调音</RouterLink> <span>｜</span> <RouterLink to="/piano">钢琴单音</RouterLink></nav>
+    <nav><RouterLink to="/">吉他调音</RouterLink> <span>｜</span> <RouterLink to="/piano">钢琴单音</RouterLink> <span>｜</span> <RouterLink to="/chord">和弦识别</RouterLink></nav>
     <h1>钢琴单音识别</h1>
     <p>识别 A0 至 C8 的单个琴键；每次请只弹一个琴键。</p>
     <p class="mode-boundary" role="note">

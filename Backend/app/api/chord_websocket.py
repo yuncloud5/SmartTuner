@@ -1,4 +1,4 @@
-"""Raw-window WebSocket endpoint for the Stage 2 chord baseline."""
+"""Realtime WebSocket endpoint for stabilized chord recognition."""
 
 from __future__ import annotations
 
@@ -9,9 +9,10 @@ from time import perf_counter
 import numpy as np
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
-from app.api.chord import chord_result_payload
+from app.api.chord import chord_stabilization_payload
 from app.chord.recognizer import ChordRecognizer
 from app.realtime.buffer import AudioBuffer
+from app.realtime.chord_stabilizer import ChordStabilizer
 
 
 ANALYSIS_HOP_SIZE = 1024
@@ -21,7 +22,7 @@ router = APIRouter(tags=["chord-websocket"])
 
 @router.websocket("/ws/chord")
 async def websocket_chord(websocket: WebSocket, sample_rate: int = 16000) -> None:
-    """Emit per-window candidates; temporal voting is deliberately Stage 3."""
+    """Emit raw explanations plus per-connection temporal display decisions."""
     try:
         recognizer = ChordRecognizer(sample_rate=sample_rate)
     except (TypeError, ValueError) as exc:
@@ -33,6 +34,7 @@ async def websocket_chord(websocket: WebSocket, sample_rate: int = 16000) -> Non
     await websocket.accept()
     analysis_window_size = recognizer.analysis_window_size
     buffer = AudioBuffer(max_size=analysis_window_size * 2)
+    stabilizer = ChordStabilizer()
     samples_since_analysis = 0
     try:
         while True:
@@ -76,9 +78,10 @@ async def websocket_chord(websocket: WebSocket, sample_rate: int = 16000) -> Non
                 started = perf_counter()
                 result = await asyncio.to_thread(recognizer.process, window)
                 elapsed_ms = (perf_counter() - started) * 1000.0
+                outcome = stabilizer.push(result)
                 await websocket.send_json(
-                    chord_result_payload(
-                        result,
+                    chord_stabilization_payload(
+                        outcome,
                         analysis_window_size=analysis_window_size,
                         analysis_time_ms=elapsed_ms,
                     )
@@ -91,3 +94,7 @@ async def websocket_chord(websocket: WebSocket, sample_rate: int = 16000) -> Non
             await websocket.close(code=1011, reason=str(exc))
         except Exception:
             pass
+    finally:
+        # State is connection-local; explicit reset documents and enforces the
+        # lifecycle boundary even if this object is retained during debugging.
+        stabilizer.reset()

@@ -55,7 +55,7 @@ class ProbeExpectation:
 
 @dataclass(frozen=True)
 class ChordProbeExpectation:
-    """Expected raw-window fields for one synthetic triad probe."""
+    """Expected stable fields for one synthetic triad probe."""
 
     name: str
     label: str
@@ -214,7 +214,7 @@ def validate_chord_response(
     payload: dict[str, object],
     expectation: ChordProbeExpectation,
 ) -> None:
-    """Validate one Stage 2 raw chord candidate without claiming stability."""
+    """Validate one Stage 3 stable chord and its ranked explanation."""
     if payload.get("recognized") is not True or payload.get("silence") is not False:
         raise LiveSmokeError(
             f"{expectation.name}: expected recognized=true and silence=false"
@@ -233,13 +233,29 @@ def validate_chord_response(
         raise LiveSmokeError(
             f"{expectation.name}: recognized result must have empty rejection_reason"
         )
-    if "signal_state" in payload or "stable" in payload:
+    signal_state = _require_string(payload, "signal_state", expectation.name)
+    if signal_state != "stable":
         raise LiveSmokeError(
-            f"{expectation.name}: Stage 2 raw response must not claim stability"
+            f"{expectation.name}: expected signal_state='stable', got {signal_state!r}"
+        )
+    stability = _require_finite_number(payload, "stability", expectation.name)
+    if not 0.0 <= stability <= 1.0:
+        raise LiveSmokeError(
+            f"{expectation.name}: stability must be in [0, 1], got {stability}"
+        )
+    sample_count = _require_int(payload, "sample_count", expectation.name)
+    if not STABILIZER_MIN_SAMPLES <= sample_count <= STABILIZER_MAX_SAMPLES:
+        raise LiveSmokeError(
+            f"{expectation.name}: sample_count must be in "
+            f"[{STABILIZER_MIN_SAMPLES}, {STABILIZER_MAX_SAMPLES}], got {sample_count}"
+        )
+    if payload.get("clear_display") is not False:
+        raise LiveSmokeError(
+            f"{expectation.name}: stable result must set clear_display=false"
         )
 
     thresholds = {
-        "confidence": 0.50,
+        "confidence": 0.55,
         "similarity": 0.65,
         "margin": 0.02,
         "chord_tone_ratio": 0.39,
@@ -452,18 +468,25 @@ async def probe_chord_websocket(
     sample_rate: int,
     timeout: float,
 ) -> dict[str, object]:
-    """Send one triad until the running raw-window chord endpoint responds."""
+    """Send one triad until the running endpoint reports a stable chord."""
     warmup_samples = max(
         ANALYSIS_WINDOW_SIZE,
         math.ceil(expectation.minimum_analysis_seconds * sample_rate),
     )
-    required_frames = math.ceil(warmup_samples / BROWSER_FRAME_SIZE)
+    required_frames = math.ceil(
+        (
+            warmup_samples
+            + BROWSER_FRAME_SIZE * (STABILIZER_MIN_SAMPLES - 1)
+        )
+        / BROWSER_FRAME_SIZE
+    )
     audio = synthesize_chord(
         expectation.frequencies,
         sample_rate=sample_rate,
         frame_count=max(DEFAULT_FRAME_COUNT, required_frames),
     )
     url = f"ws://{host}:{port}/ws/chord?{urlencode({'sample_rate': sample_rate})}"
+    responses: list[dict[str, object]] = []
     async with connect(url, open_timeout=timeout, close_timeout=timeout) as socket:
         for start in range(0, audio.size, BROWSER_FRAME_SIZE):
             frame = audio[start : start + BROWSER_FRAME_SIZE]
@@ -484,9 +507,14 @@ async def probe_chord_websocket(
                 raise LiveSmokeError(
                     f"{expectation.name}: server error: {payload['error']}"
                 )
-            validate_chord_response(payload, expectation)
-            return payload
-    raise LiveSmokeError(f"{expectation.name}: endpoint returned no analysis")
+            responses.append(payload)
+            if payload.get("signal_state") == "stable":
+                validate_chord_response(payload, expectation)
+                return payload
+    raise LiveSmokeError(
+        f"{expectation.name}: no stable response after {len(responses)} analyses; "
+        f"last={responses[-1] if responses else None!r}"
+    )
 
 
 async def run_live_smoke(
