@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import io
 import json
 from pathlib import Path
 import zipfile
@@ -12,7 +13,12 @@ import pytest
 
 from app.chord.models import CHORD_LABELS
 from app.evaluation.manifest import MANIFEST_FIELDS, load_manifest
-from scripts.fetch_guitarset import ArchiveSpec, extract_archive, verify_archive
+from scripts.fetch_guitarset import (
+    ArchiveSpec,
+    download_archive,
+    extract_archive,
+    verify_archive,
+)
 from scripts.prepare_guitarset_manifest import _performed_family, write_manifest
 
 
@@ -60,6 +66,59 @@ def test_archive_rejects_path_traversal_before_extraction(tmp_path: Path) -> Non
 
     assert not (tmp_path / "escape.txt").exists()
     assert not (tmp_path / "content").exists()
+
+
+class _DownloadResponse(io.BytesIO):
+    status = 200
+    headers: dict[str, str] = {}
+
+
+def test_archive_download_verifies_partial_before_publish_and_recovers_corrupt_final(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    expected = b"fixed"
+    spec = ArchiveSpec(
+        name="fixture.zip",
+        size=len(expected),
+        md5=hashlib.md5(expected, usedforsecurity=False).hexdigest(),
+        extracted_directory="content",
+    )
+    target = tmp_path / spec.name
+    responses = [b"wrong", expected]
+    monkeypatch.setattr(
+        "scripts.fetch_guitarset.urllib.request.urlopen",
+        lambda *args, **kwargs: _DownloadResponse(responses.pop(0)),
+    )
+
+    with pytest.raises(ValueError, match="MD5 mismatch"):
+        download_archive(target, spec)
+    assert not target.exists()
+    assert not target.with_name(target.name + ".part").exists()
+
+    target.write_bytes(b"stale")
+    download_archive(target, spec)
+    assert target.read_bytes() == expected
+
+
+def test_archive_resume_rejects_wrong_content_range(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    spec = ArchiveSpec("fixture.zip", 6, "0" * 32, "content")
+    target = tmp_path / spec.name
+    partial = target.with_name(target.name + ".part")
+    partial.write_bytes(b"abc")
+    response = _DownloadResponse(b"def")
+    response.status = 206
+    response.headers = {"Content-Range": "bytes 2-5/6"}
+    monkeypatch.setattr(
+        "scripts.fetch_guitarset.urllib.request.urlopen",
+        lambda *args, **kwargs: response,
+    )
+
+    with pytest.raises(ValueError, match="Content-Range"):
+        download_archive(target, spec)
+    assert not target.exists()
+    assert not partial.exists()
 
 
 @pytest.mark.parametrize(

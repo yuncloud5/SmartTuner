@@ -6,9 +6,10 @@ import csv
 from dataclasses import asdict, dataclass
 import hashlib
 import io
+import json
 import math
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional, cast
 
 from app.chord.models import parse_chord_label
 from app.music.note_converter import midi_to_note_name, note_name_to_midi
@@ -80,29 +81,29 @@ class ManifestSnapshot:
     rows: tuple[ManifestRow, ...]
 
 
+@dataclass(frozen=True)
+class AudioSetIdentity:
+    """Digest of the unique audio files referenced by selected manifest rows."""
+
+    sha256: str
+    file_count: int
+
+
 def _required(value: str | None, field: str, line_number: int) -> str:
     if value is None:
-        raise ManifestValidationError(
-            f"line {line_number}: missing value for {field}"
-        )
+        raise ManifestValidationError(f"line {line_number}: missing value for {field}")
     if value != value.strip():
         raise ManifestValidationError(
             f"line {line_number}: {field} has leading/trailing whitespace"
         )
     if not value:
-        raise ManifestValidationError(
-            f"line {line_number}: {field} must not be empty"
-        )
+        raise ManifestValidationError(f"line {line_number}: {field} must not be empty")
     return value
 
 
-def _optional_float(
-    value: str | None, field: str, line_number: int
-) -> Optional[float]:
+def _optional_float(value: str | None, field: str, line_number: int) -> Optional[float]:
     if value is None:
-        raise ManifestValidationError(
-            f"line {line_number}: missing value for {field}"
-        )
+        raise ManifestValidationError(f"line {line_number}: missing value for {field}")
     if value != value.strip():
         raise ManifestValidationError(
             f"line {line_number}: {field} has leading/trailing whitespace"
@@ -116,9 +117,7 @@ def _optional_float(
             f"line {line_number}: {field} must be a number"
         ) from error
     if not math.isfinite(parsed):
-        raise ManifestValidationError(
-            f"line {line_number}: {field} must be finite"
-        )
+        raise ManifestValidationError(f"line {line_number}: {field} must be finite")
     if field == "offset_seconds" and parsed < 0:
         raise ManifestValidationError(
             f"line {line_number}: offset_seconds must be >= 0"
@@ -132,9 +131,7 @@ def _optional_float(
 
 def _optional_text(value: str | None, field: str, line_number: int) -> str:
     if value is None:
-        raise ManifestValidationError(
-            f"line {line_number}: missing value for {field}"
-        )
+        raise ManifestValidationError(f"line {line_number}: missing value for {field}")
     if value != value.strip():
         raise ManifestValidationError(
             f"line {line_number}: {field} has leading/trailing whitespace"
@@ -165,9 +162,7 @@ def _validate_chord_label(label: str, line_number: int) -> None:
         ) from error
 
 
-def _resolve_audio_path(
-    manifest_path: Path, audio_path: str, line_number: int
-) -> Path:
+def _resolve_audio_path(manifest_path: Path, audio_path: str, line_number: int) -> Path:
     candidate = Path(audio_path)
     if candidate.is_absolute():
         raise ManifestValidationError(
@@ -193,13 +188,14 @@ def _resolve_audio_path(
 def _parse_row(
     raw: dict[str, str], manifest_path: Path, line_number: int
 ) -> ManifestRow:
-    if raw.get(None):
+    # csv.DictReader stores surplus columns under a None key even though valid
+    # rows use string keys only; keep the public row type strict and cast only
+    # for this documented parser sentinel.
+    if cast(dict[Any, Any], raw).get(None):
         raise ManifestValidationError(
             f"line {line_number}: extra CSV values are not allowed"
         )
-    missing_values = [
-        field for field in MANIFEST_FIELDS if raw.get(field) is None
-    ]
+    missing_values = [field for field in MANIFEST_FIELDS if raw.get(field) is None]
     if missing_values:
         raise ManifestValidationError(
             f"line {line_number}: missing CSV values for {missing_values}"
@@ -276,9 +272,7 @@ def _parse_row(
         ),
         source_url=source_url,
         license=license_name,
-        performer_id=_optional_text(
-            raw["performer_id"], "performer_id", line_number
-        ),
+        performer_id=_optional_text(raw["performer_id"], "performer_id", line_number),
         instrument_id=_optional_text(
             raw["instrument_id"], "instrument_id", line_number
         ),
@@ -328,9 +322,7 @@ def load_manifest_snapshot(path: str | Path) -> ManifestSnapshot:
     group_splits: dict[str, str] = {}
     for row in rows:
         if row.sample_id in sample_ids:
-            raise ManifestValidationError(
-                f"duplicate sample_id: {row.sample_id!r}"
-            )
+            raise ManifestValidationError(f"duplicate sample_id: {row.sample_id!r}")
         sample_ids.add(row.sample_id)
         previous_split = group_splits.setdefault(row.group_id, row.split)
         if previous_split != row.split:
@@ -349,3 +341,76 @@ def load_manifest_snapshot(path: str | Path) -> ManifestSnapshot:
 def load_manifest(path: str | Path) -> list[ManifestRow]:
     """Load a strict v1 UTF-8 CSV without silently repairing any row."""
     return list(load_manifest_snapshot(path).rows)
+
+
+def audio_set_identity(
+    manifest_path: str | Path,
+    rows: list[ManifestRow] | tuple[ManifestRow, ...],
+) -> AudioSetIdentity:
+    """Bind an evaluation to the exact bytes of its unique source audio files.
+
+    The manifest digest alone only protects labels, paths, clips, and split
+    metadata.  This second digest prevents changed local audio from producing a
+    new result that still appears to use the same evidence.  Files are hashed
+    once in canonical relative-path order even when many clips share a recording.
+    """
+    root = Path(manifest_path).resolve().parent
+    unique_files: dict[str, Path] = {}
+    for row in rows:
+        resolved = (root / row.audio_path).resolve()
+        if not resolved.is_relative_to(root) or not resolved.is_file():
+            raise ManifestValidationError(
+                f"audio cannot be identified for sample {row.sample_id!r}: "
+                f"{row.audio_path}"
+            )
+        canonical = resolved.relative_to(root).as_posix()
+        unique_files[canonical] = resolved
+
+    aggregate = hashlib.sha256()
+    for relative_path, resolved in sorted(unique_files.items()):
+        file_digest = hashlib.sha256()
+        with resolved.open("rb") as handle:
+            for block in iter(lambda: handle.read(1024 * 1024), b""):
+                file_digest.update(block)
+        aggregate.update(relative_path.encode("utf-8"))
+        aggregate.update(b"\0")
+        aggregate.update(str(resolved.stat().st_size).encode("ascii"))
+        aggregate.update(b"\0")
+        aggregate.update(file_digest.digest())
+        aggregate.update(b"\n")
+    return AudioSetIdentity(
+        sha256=aggregate.hexdigest(),
+        file_count=len(unique_files),
+    )
+
+
+def verified_audio_set_identity(
+    manifest_path: str | Path,
+    rows: list[ManifestRow] | tuple[ManifestRow, ...],
+    split: str,
+) -> AudioSetIdentity:
+    """Verify actual bytes against a companion manifest summary when present."""
+    identity = audio_set_identity(manifest_path, rows)
+    summary_path = Path(manifest_path).resolve().with_name("manifest_summary.json")
+    if not summary_path.is_file():
+        return identity
+    try:
+        summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise ManifestValidationError(
+            f"cannot read companion audio identity: {summary_path}: {error}"
+        ) from error
+    audio_sets = summary.get("audio_sets")
+    if not isinstance(audio_sets, dict) or not isinstance(audio_sets.get(split), dict):
+        raise ManifestValidationError(
+            f"companion summary does not declare audio_sets.{split}: {summary_path}"
+        )
+    declared = audio_sets[split]
+    if (
+        declared.get("sha256") != identity.sha256
+        or declared.get("file_count") != identity.file_count
+    ):
+        raise ManifestValidationError(
+            f"selected audio bytes differ from companion identity for split {split!r}"
+        )
+    return identity

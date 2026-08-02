@@ -86,22 +86,51 @@ def verify_archive(path: Path, spec: ArchiveSpec) -> None:
 def download_archive(path: Path, spec: ArchiveSpec) -> None:
     """Download to a .part file and resume only when the server honors Range."""
     if path.exists():
-        verify_archive(path, spec)
-        return
+        try:
+            verify_archive(path, spec)
+        except ValueError:
+            # A prior implementation could publish before verification.  A
+            # known-corrupt cache entry is disposable and must not make every
+            # later reproducibility run fail at the same point.
+            path.unlink()
+        else:
+            return
 
     partial = path.with_name(path.name + ".part")
     offset = partial.stat().st_size if partial.exists() else 0
+    if offset:
+        try:
+            verify_archive(partial, spec)
+        except ValueError:
+            if offset >= spec.size:
+                partial.unlink()
+                offset = 0
+        else:
+            os.replace(partial, path)
+            return
     headers = {"Range": f"bytes={offset}-"} if offset else {}
     request = urllib.request.Request(spec.url, headers=headers)
     with urllib.request.urlopen(request, timeout=60) as response:
         append = offset > 0 and response.status == 206
+        if append:
+            content_range = response.headers.get("Content-Range", "")
+            if not content_range.startswith(f"bytes {offset}-"):
+                partial.unlink(missing_ok=True)
+                raise ValueError(
+                    "resume response Content-Range does not start at requested offset"
+                )
         mode = "ab" if append else "wb"
         with partial.open(mode) as handle:
             shutil.copyfileobj(response, handle, length=1024 * 1024)
             handle.flush()
             os.fsync(handle.fileno())
+    try:
+        verify_archive(partial, spec)
+    except ValueError:
+        # A complete but invalid response cannot be resumed safely.
+        partial.unlink(missing_ok=True)
+        raise
     os.replace(partial, path)
-    verify_archive(path, spec)
 
 
 def _safe_members(archive: zipfile.ZipFile, destination: Path) -> list[zipfile.ZipInfo]:

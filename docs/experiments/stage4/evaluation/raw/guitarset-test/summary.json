@@ -2,6 +2,17 @@
   "schema_version": "smarttuner-evaluation-manifest-v1",
   "algorithm_identifier": "chord-cqt36-mean-template-stage4-steady-v1",
   "manifest_sha256": "b87b138df89174a761c67857698c358e79e92b4c141d0a0a223463db9bd9420a",
+  "audio_set_sha256": "ad645f7d7032270f81ff6e2d7b5a69e04748c627214d5b6827fac98fcdddd8c2",
+  "audio_file_count": 115,
+  "environment": {
+    "python_implementation": "CPython",
+    "python_version": "3.12.3",
+    "platform": "Windows-11-10.0.26200-SP0",
+    "machine": "AMD64",
+    "processor": "AMD64 Family 25 Model 68 Stepping 1, AuthenticAMD",
+    "lock_file": "Backend/requirements-stage4-lock.txt",
+    "lock_sha256": "8b9fcf75c58878ae521a9dbd41978a56c6245193cfc7e20edea12c60e5c8b2b5"
+  },
   "split": "test",
   "config": {
     "sample_rate": 16000,
@@ -76,7 +87,7 @@
   "recognized_only_accuracy": 0.7207207207207207,
   "mean_absolute_cents_error": null,
   "macro_f1": 0.6101681706154026,
-  "p95_processing_time_ms": 59.114179987227544,
+  "p95_processing_time_ms": 84.2225800093729,
   "metrics_by_source_kind": {
     "public": {
       "sample_count": 973,
@@ -88,7 +99,7 @@
       "recognized_only_accuracy": 0.7207207207207207,
       "mean_absolute_cents_error": null,
       "macro_f1": 0.6101681706154026,
-      "p95_processing_time_ms": 59.114179987227544,
+      "p95_processing_time_ms": 84.2225800093729,
       "evaluated_labels": [
         "A#_major",
         "A#_minor",
@@ -129,7 +140,7 @@
         "recognized_only_accuracy": 0.7207207207207207,
         "mean_absolute_cents_error": null,
         "macro_f1": 0.6101681706154026,
-        "p95_processing_time_ms": 59.114179987227544,
+        "p95_processing_time_ms": 84.2225800093729,
         "evaluated_labels": [
           "A#_major",
           "A#_minor",
@@ -171,7 +182,7 @@
         "recognized_only_accuracy": 0.7207207207207207,
         "mean_absolute_cents_error": null,
         "macro_f1": 0.6101681706154026,
-        "p95_processing_time_ms": 59.114179987227544,
+        "p95_processing_time_ms": 84.2225800093729,
         "evaluated_labels": [
           "A#_major",
           "A#_minor",
@@ -213,7 +224,7 @@
         "recognized_only_accuracy": 0.7465857359635811,
         "mean_absolute_cents_error": null,
         "macro_f1": 0.7823935002228102,
-        "p95_processing_time_ms": 59.179879998555414,
+        "p95_processing_time_ms": 84.36404998064972,
         "evaluated_labels": [
           "A#_major",
           "A_major",
@@ -241,7 +252,7 @@
         "recognized_only_accuracy": 0.6462882096069869,
         "mean_absolute_cents_error": null,
         "macro_f1": 0.6435345876403898,
-        "p95_processing_time_ms": 58.97870499320561,
+        "p95_processing_time_ms": 83.33927999919979,
         "evaluated_labels": [
           "A#_minor",
           "A_minor",

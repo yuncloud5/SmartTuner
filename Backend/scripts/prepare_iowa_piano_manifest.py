@@ -16,7 +16,11 @@ BACKEND_ROOT = Path(__file__).resolve().parents[1]
 if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
-from app.evaluation.manifest import MANIFEST_FIELDS  # noqa: E402
+from app.evaluation.manifest import (  # noqa: E402
+    MANIFEST_FIELDS,
+    audio_set_identity,
+    load_manifest_snapshot,
+)
 from app.music.note_converter import note_name_to_midi  # noqa: E402
 from scripts.iowa_piano_samples import (  # noqa: E402
     DATASET_ID,
@@ -84,6 +88,8 @@ def write_manifest(root: Path, overwrite: bool = False) -> tuple[Path, Path]:
         writer.writeheader()
         writer.writerows(rows)
     manifest_sha256 = hashlib.sha256(manifest.read_bytes()).hexdigest()
+    snapshot = load_manifest_snapshot(manifest)
+    identity = audio_set_identity(snapshot.path, list(snapshot.rows))
     summary = {
         "schema_version": "smarttuner-public-manifest-summary-v1",
         "dataset_id": DATASET_ID,
@@ -101,6 +107,12 @@ def write_manifest(root: Path, overwrite: bool = False) -> tuple[Path, Path]:
             "One piano, performer, 2001 recording session, and fixed 33-file "
             "coverage subset. No prediction-dependent clip selection."
         ),
+        "audio_sets": {
+            "test": {
+                "sha256": identity.sha256,
+                "file_count": identity.file_count,
+            }
+        },
     }
     summary_path.write_text(
         json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"

@@ -15,6 +15,7 @@ __pycache__/
 coverage.xml
 htmlcov/
 .venv/
+.venv-stage4/
 venv/
 env/
 
@@ -56,6 +57,7 @@ credentials/
 # Generated evaluation fixtures and result artifacts
 /experiments/generated/
 /experiments/results/
+/experiments/reproduced/
 /experiments/datasets/*/annotation/
 /experiments/datasets/*/audio_mono-mic/
 /experiments/datasets/*/source/

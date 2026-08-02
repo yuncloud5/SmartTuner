@@ -106,22 +106,30 @@ def _download(root: Path, item: HoldoutFile) -> None:
     target = root / Path(item.path)
     target.parent.mkdir(parents=True, exist_ok=True)
     if target.exists():
-        _verify(target, item)
-        return
+        try:
+            _verify(target, item)
+        except ValueError:
+            target.unlink()
+        else:
+            return
     partial = target.with_suffix(target.suffix + ".part")
     encoded_path = urllib.parse.quote(item.path, safe="/")
     url = (
         f"https://huggingface.co/datasets/{REPOSITORY}/resolve/"
         f"{REVISION}/{encoded_path}?download=true"
     )
-    with urllib.request.urlopen(url, timeout=60) as response, partial.open(
-        "wb"
-    ) as handle:
-        shutil.copyfileobj(response, handle, length=1024 * 1024)
-        handle.flush()
-        os.fsync(handle.fileno())
-    os.replace(partial, target)
-    _verify(target, item)
+    try:
+        with urllib.request.urlopen(url, timeout=60) as response, partial.open(
+            "wb"
+        ) as handle:
+            shutil.copyfileobj(response, handle, length=1024 * 1024)
+            handle.flush()
+            os.fsync(handle.fileno())
+        _verify(partial, item)
+        os.replace(partial, target)
+    except BaseException:
+        partial.unlink(missing_ok=True)
+        raise
 
 
 def fetch_holdout(root: Path) -> Path:

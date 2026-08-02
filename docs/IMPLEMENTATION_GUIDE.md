@@ -985,15 +985,18 @@ confusion_matrix.csv
 
 ### 6.8 Stage 4 公开数据与实验功能怎样写
 
-实现文件分五层：
+实现文件分八层：
 
 | 层 | 文件 | 编写逻辑 |
 | --- | --- | --- |
 | 固定来源 | `fetch_guitarset.py`、`fetch_isolated_guitar_chords.py`、`fetch_iowa_piano.py`、`iowa_piano_samples.py` | 把 URL、版本、长度和校验和写成代码契约；HTTP 200 不是完成条件 |
 | 标签与切分 | `prepare_*_manifest.py` | 只做来源标签到产品规范标签的映射，并在看预测前固定 clip 和 split |
+| 环境身份 | `requirements-stage4-lock.txt`、`verify_stage4_environment.py`、[environment.py](../Backend/app/evaluation/environment.py) | 精确锁定生成证据的 Python/包，并把 lock SHA、平台和 CPU 写入 summary |
+| 音频身份 | [manifest.py](../Backend/app/evaluation/manifest.py) | 对所选 split 的唯一音频文件逐字节 SHA-256，和 companion 声明对照；manifest 不再只是路径身份 |
 | 锁定评估器 | [cqt_chord.py](../Backend/app/evaluation/cqt_chord.py) | 把开发集锁定的 CQT 特征接到共享 `ChordRecognizer`，不修改产品实时 STFT |
+| 开发选择 | `select_stage4_chord_config.py` | 只评分 development 的 7 个预定义候选，保存逐候选预测、指标、规则和选中配置 |
 | 后验实验 | `run_stage4_experiments.py` | 比较窗口、白噪声、合成/真实、hop、稳定化抖动和后端稳态片段延迟 |
-| 交付汇总 | `summarize_stage4_results.py`、`summarize_stage4_piano.py` | 从 raw 生成逐类/分组 CSV、失败表和 PNG，不重新运行分类器 |
+| 校验与发布 | [result_validation.py](../Backend/app/evaluation/result_validation.py)、[publication.py](../Backend/app/evaluation/publication.py)、`summarize_*` | 从 predictions 重算 summary/混淆矩阵，先完整写 staging，再整目录替换 |
 
 完整命令与数字见 [Stage 4 实验报告](experiments/stage4/STAGE4_REPORT.md)。理解实现时，先沿下面的数据流阅读：
 
@@ -1003,21 +1006,22 @@ flowchart LR
     B --> C["长度 + hash 校验"]
     C --> D["安全解压或 AIFF→FLAC"]
     D --> E["固定标签、clip、group、split"]
-    E --> F["manifest SHA-256"]
-    F --> G["产品 YIN / 锁定 CQT / 产品 STFT"]
-    G --> H["predictions + summary + confusion"]
-    H --> I["只读汇总与绘图"]
+    E --> F["manifest SHA + selected-audio SHA"]
+    F --> G["验证环境 lock SHA"]
+    G --> H["产品 YIN / 锁定 CQT / 产品 STFT"]
+    H --> I["predictions + summary + confusion"]
+    I --> J["交叉重算 + staging 原子发布"]
 ```
 
 #### 为什么下载器也是实验代码
 
 公开网页可能仍能打开，但压缩包内容、Git LFS 对象或重定向可能变化。三个下载器采用不同的固定方式：
 
-- GuitarSet 固定 Zenodo record、归档长度和 MD5，并在解压前拒绝绝对路径、`..` 和符号链接；
-- Isolated 固定 Git commit，只下载 upstream Test 的 144 个 24 类 WAV，逐个校验 LFS SHA-256 和长度；
+- GuitarSet 固定 Zenodo record、归档长度和 MD5，在 `.part` 校验完成后才发布，并在解压前拒绝绝对路径、`..` 和符号链接；断点续传还核对 `Content-Range` 起点；
+- Isolated 固定 Git commit，只下载 upstream Test 的 144 个 24 类 WAV，逐个在 `.part` 上校验 LFS SHA-256 和长度后再发布；已有坏缓存会安全重取；
 - Iowa 固定 33 个 AIFF 的文件名、音名、力度、长度和 SHA-256，再转为 PCM-16 FLAC，因为统一清单只接受 WAV/FLAC。
 
-源音频、压缩包、缓存和临时 result 被 `.gitignore` 排除。仓库跟踪数据元信息和清单，是为了让审阅者知道`跑的是哪批数据`；跟踪 raw 结果副本和图表，是为了让论文数字可复核；不跟踪公开音频，是为了控制仓库体积并避免把许可证误解为必须再分发。
+源音频、压缩包、缓存、`experiments/reproduced/` 和临时 result 被 `.gitignore` 排除。仓库跟踪数据元信息和清单，是为了让审阅者知道`跑的是哪批数据`；companion 还保存 development/test 的实际音频集合 SHA，评估时重新计算并要求一致。跟踪 raw 结果副本和图表，是为了让论文数字可复核；不跟踪公开音频，是为了控制仓库体积并避免把许可证误解为必须再分发。
 
 #### GuitarSet 标签为什么不能直接拿 intended chord
 
@@ -1037,17 +1041,30 @@ Stage 4 开发集表明 768 ms、36 bins/octave 的 CQT 均值特征适合离线
 
 [recognizer.py](../Backend/app/chord/recognizer.py) 因此定义结构协议 `ChromaExtractor`：提取器只需提供 `sample_rate`、`analysis_window_size` 和返回含 `chroma` 的 `extract()`。产品 `StftChromaExtractor` 与实验 `Stage4CqtChromaExtractor` 都满足协议，二者继续复用同一 RMS 门限、预处理、模板分类器和拒识逻辑。评估摘要写出算法标识与全部参数，防止把 CQT 分数贴到 STFT 页面上。
 
-CQT 的锁参顺序是：
+CQT 的锁参顺序由 `development-selection/{candidate_ledger.csv,predictions.csv,selection.json}` 复现：
 
 ```text
 GuitarSet development performers 00-01
-  → 比较特征/聚合/窗口
-  → 固定 16 kHz、C2、5 octaves、36 bins/octave、mean
-  → 固定 0.575/0/0.35/0.45 门限
+  → 预计算 384/512/768 ms CQT 特征
+  → 比较 3 个窗口 + 4 个 768 ms 门限变体
+  → 按 Macro-F1、accuracy、coverage 排序
+  → 选中 768 ms 与 0.575/0/0.35/0.45
   → GuitarSet 02-05 和外部 Isolated Test 各执行一次
 ```
 
-看到 test 汇总后，任何窗口或门限比较都属于后验消融。即使后验结果更好，也不能回写为`同一独立测试上的新最优`；必须换新的 holdout。
+选择脚本只取 development 行并把音频 SHA、manifest SHA、环境 lock SHA 和完整候选预测写出。它能证明代码没有评分 test 行，却不能密码学证明历史上无人查看过 test，因此 `historical_boundary` 明示这一限制。看到 test 汇总后，任何新增窗口或门限比较都属于后验消融；即使更好，也不能回写为`同一独立测试上的新最优`，必须换新的 holdout。
+
+#### 为什么汇总器不能直接相信三个 raw 文件
+
+`summary.json`、`predictions.csv` 和 `confusion_matrix.csv` 可能来自不同运行，即使三者行数恰好相同也会互相矛盾。`result_validation.py` 因此把 CSV 的布尔和浮点字段重新类型化，再完成以下拒绝式校验：
+
+1. 从 predictions 重算样本数、accuracy、coverage、Macro-F1、MAE 与 P95；
+2. 按期望标签重算 major/minor，避免错误样本迁移分母；
+3. 重建每个 source/expected/predicted 计数，与 confusion 每个格子比较；
+4. 比较 split、source kind、manifest SHA、selected-audio SHA 和环境 lock；
+5. 任一不一致时不生成派生图表。
+
+通过校验后仍不直接逐文件覆盖目标。`publication.py` 在目标同级创建随机 staging，全部 CSV/JSON/PNG 成功后才把旧目录移到 backup、把 staging 改名成目标，并在失败时回滚。整目录替换还会自然清除已经不属于本次生成集的陈旧图。
 
 #### 后端稳态延迟怎样计算
 
@@ -1058,6 +1075,8 @@ GuitarSet development performers 00-01
 - 最终 stable 标签；
 - 每次 recognizer + stabilizer 的 CPU 时间；
 - raw 与 stabilized 的可见标签相邻变化率。
+
+summary 还记录每种条件的 contributor/missing count、P50/P95 和逐窗计时数量；没有 stable、没有正确 stable 或可见标签不足两次的片段不会被偷偷塞入条件统计的分母。
 
 三票最少证据时间是：
 
@@ -1103,7 +1122,7 @@ Iowa 选择器在看预测前固定每个文件 `offset=0.150 s, duration=0.512 
 | `test_iowa_piano_dataset.py` | 33 文件 pin、力度/音区覆盖、转码后清单 | 钢琴指标通过 |
 | `test_stage4_chord_evaluation.py` | 锁定 CQT 配置、结构协议与 evaluator 输出 | 实时 500 ms |
 | `test_stage4_experiments.py` | 白噪声确定性、合成和弦、抖动分母和输出安全 | 房间噪声或浏览器延迟 |
-| `test_stage4_reporting.py` / `test_stage4_piano_reporting.py` | 汇总公式、空失败表、直接 CLI 和输出目录安全 | raw 本身正确 |
+| `test_stage4_reporting.py` / `test_stage4_piano_reporting.py` | 精确环境锁、从根目录跑 selection→evaluate→summary、raw 三文件交叉校验、路径别名、事务回滚和空失败表 | 真实浏览器或设备性能 |
 | `test_diagnostic_scripts.py` | 诊断脚本导入边界和错误输出 | PyTorch、PortAudio 健康 |
 | `test_live_websocket_smoke.py` | L3 探针的 PCM 形状和响应契约 | 实际端口、浏览器或乐器 |
 
@@ -1151,7 +1170,7 @@ python -m scripts.check_live_websockets --host 127.0.0.1 --port 8000
 脚本先检查健康接口，再向真实 TCP WebSocket 发送浏览器同形状的 `2048` 样本、`float32 little-endian` 合成帧。单音部分严格验证标准调弦 D2、Drop D 的 D2、钢琴 A0 和钢琴 A4：除预期音名/目标外，还检查完整稳定响应字段、JSON 类型、有限数值、`3–5` 个稳定样本、首次稳定结果的 ±4 cents 状态语义，以及频率、目标频率和音分之间一致。C major 探针会一直发送到和弦响应达到 stable，再检查根音、性质、规范标签、前三候选、拒识字段、分析窗口、3–5 票、稳定度和不清屏语义。`2026-08-02` Stage 3 当前实现已在 16/48/96 kHz 的临时 Uvicorn 进程上跑过这五条探针。它没有请求麦克风权限或听取真实乐器，所以只能作为 L3 合成链路证据。
 
 仓库记录的 `305 passed` 是 Stage 0 快照，Stage 1 在加入前端生命周期工作后曾为
-`348 passed`，加入严格 L3 smoke 契约测试后曾为 `404 passed`，采样率感知窗口回归后为 `439 passed`；Stage 2 最终完整回归为 `497 passed, 4 warnings`。Stage 3 当前完整回归为 `522 passed, 4 warnings`；前端为 `67 passed`，V8 Statements/Lines `91.73%`、Branches `86.71%`、Functions `87.50%`，生产构建通过并保留大 chunk 警告。Stage 3 又用 Python 标准库 trace 聚焦稳定器和和弦 API 的 27 项测试，得到 `chord_stabilizer.py 99%`、和弦 REST `95%`、和弦 WS `89%`。Stage 2 的 `app.chord.* 84%–97%` 是当时分类链口径；当前环境没有 `pytest-cov/coverage.py`，因此不能把不同阶段的 trace 与前端 V8 覆盖率混写。
+`348 passed`，加入严格 L3 smoke 契约测试后曾为 `404 passed`，采样率感知窗口回归后为 `439 passed`；Stage 2 最终完整回归为 `497 passed, 4 warnings`。Stage 3 完整回归曾为 `522 passed, 4 warnings`；Stage 4 审查修复后为 `575 passed, 6 warnings`。当前前端为 `67 passed`，V8 Statements/Lines `91.73%`、Branches `86.71%`、Functions `87.50%`，生产构建通过并保留大 chunk 警告。Stage 3 又用 Python 标准库 trace 聚焦稳定器和和弦 API 的 27 项测试，得到 `chord_stabilizer.py 99%`、和弦 REST `95%`、和弦 WS `89%`；Stage 4 的 85 项聚焦 trace 得到 `ChordRecognizer 84%`、Stage 4 CQT `93%`、`PianoEvaluator 100%`、`PianoRecognizer 90%`、evaluation runner `93%`。Stage 2 的 `app.chord.* 84%–97%` 是当时分类链口径；当前环境没有 `pytest-cov/coverage.py`，因此不能把不同阶段的 trace 与前端 V8 覆盖率混写。
 
 ## 8. 出问题时按数据流调试
 

@@ -1,4 +1,10 @@
 {
+  "audio_sets": {
+    "test": {
+      "file_count": 144,
+      "sha256": "73e43bcae532df04ae3e5214753dc134941d1d98d7ed6dae2fa347014f888eb7"
+    }
+  },
   "clip_policy": "center 0.768 seconds",
   "dataset": "Isolated Guitar Chords Dataset",
   "label_counts": {

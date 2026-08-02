@@ -1,6 +1,17 @@
 {
   "schema_version": "smarttuner-stage4-experiments-v1",
   "manifest_sha256": "f49344fa3ffed3055d94a5b4a572f60c923695063f0d244cb22e56aee77a36f7",
+  "audio_set_sha256": "73e43bcae532df04ae3e5214753dc134941d1d98d7ed6dae2fa347014f888eb7",
+  "audio_file_count": 144,
+  "environment": {
+    "python_implementation": "CPython",
+    "python_version": "3.12.3",
+    "platform": "Windows-11-10.0.26200-SP0",
+    "machine": "AMD64",
+    "processor": "AMD64 Family 25 Model 68 Stepping 1, AuthenticAMD",
+    "lock_file": "Backend/requirements-stage4-lock.txt",
+    "lock_sha256": "8b9fcf75c58878ae521a9dbd41978a56c6245193cfc7e20edea12c60e5c8b2b5"
+  },
   "sample_count": 144,
   "sample_rate": 16000,
   "locked_cqt_thresholds": {
@@ -22,7 +33,7 @@
         "recognized_only_accuracy": 0.9583333333333334,
         "mean_absolute_cents_error": null,
         "macro_f1": 0.9577422577422577,
-        "p95_processing_time_ms": 80.08242999931099,
+        "p95_processing_time_ms": 85.82035998260835,
         "evaluated_labels": [
           "A#_major",
           "A#_minor",
@@ -63,7 +74,7 @@
         "recognized_only_accuracy": 0.9652777777777778,
         "mean_absolute_cents_error": null,
         "macro_f1": 0.9650349650349651,
-        "p95_processing_time_ms": 86.60715999430977,
+        "p95_processing_time_ms": 84.06476000091061,
         "evaluated_labels": [
           "A#_major",
           "A#_minor",
@@ -104,7 +115,7 @@
         "recognized_only_accuracy": 0.9652777777777778,
         "mean_absolute_cents_error": null,
         "macro_f1": 0.9650349650349651,
-        "p95_processing_time_ms": 86.59842499619117,
+        "p95_processing_time_ms": 80.86664998554625,
         "evaluated_labels": [
           "A#_major",
           "A#_minor",
@@ -149,7 +160,7 @@
         "recognized_only_accuracy": 0.9652777777777778,
         "mean_absolute_cents_error": null,
         "macro_f1": 0.9650349650349651,
-        "p95_processing_time_ms": 82.3245949766715,
+        "p95_processing_time_ms": 80.40197500959039,
         "evaluated_labels": [
           "A#_major",
           "A#_minor",
@@ -192,7 +203,7 @@
         "recognized_only_accuracy": 0.9652777777777778,
         "mean_absolute_cents_error": null,
         "macro_f1": 0.9650349650349651,
-        "p95_processing_time_ms": 82.42793001991231,
+        "p95_processing_time_ms": 81.18720501224743,
         "evaluated_labels": [
           "A#_major",
           "A#_minor",
@@ -235,7 +246,7 @@
         "recognized_only_accuracy": 0.9652777777777778,
         "mean_absolute_cents_error": null,
         "macro_f1": 0.9650349650349651,
-        "p95_processing_time_ms": 81.29826501826756,
+        "p95_processing_time_ms": 85.09078999049962,
         "evaluated_labels": [
           "A#_major",
           "A#_minor",
@@ -278,7 +289,7 @@
         "recognized_only_accuracy": 0.9652777777777778,
         "mean_absolute_cents_error": null,
         "macro_f1": 0.9650349650349651,
-        "p95_processing_time_ms": 82.01492998196045,
+        "p95_processing_time_ms": 82.95639499265235,
         "evaluated_labels": [
           "A#_major",
           "A#_minor",
@@ -321,7 +332,7 @@
         "recognized_only_accuracy": 0.935251798561151,
         "mean_absolute_cents_error": null,
         "macro_f1": 0.91738677988678,
-        "p95_processing_time_ms": 79.8961850014166,
+        "p95_processing_time_ms": 85.1304050112958,
         "evaluated_labels": [
           "A#_major",
           "A#_minor",
@@ -362,7 +373,7 @@
       "recognized_only_accuracy": 1.0,
       "mean_absolute_cents_error": null,
       "macro_f1": 1.0,
-      "p95_processing_time_ms": 79.49232000682969,
+      "p95_processing_time_ms": 86.83768999471795,
       "evaluated_labels": [
         "A#_major",
         "A#_minor",
@@ -400,7 +411,7 @@
       "recognized_only_accuracy": 1.0,
       "mean_absolute_cents_error": null,
       "macro_f1": 1.0,
-      "p95_processing_time_ms": 4.048709989001509,
+      "p95_processing_time_ms": 4.47619499755092,
       "evaluated_labels": [
         "A#_major",
         "A#_minor",
@@ -438,7 +449,7 @@
       "recognized_only_accuracy": 0.9652777777777778,
       "mean_absolute_cents_error": null,
       "macro_f1": 0.9650349650349651,
-      "p95_processing_time_ms": 82.3245949766715,
+      "p95_processing_time_ms": 80.40197500959039,
       "evaluated_labels": [
         "A#_major",
         "A#_minor",
@@ -548,9 +559,19 @@
           "G_minor"
         ]
       },
+      "first_stable_contributor_count": 103,
+      "first_stable_missing_count": 41,
+      "first_correct_contributor_count": 99,
+      "first_correct_missing_count": 45,
+      "p50_first_stable_latency_ms": 320.0,
       "p95_first_stable_latency_ms": 694.3999999999992,
+      "p50_first_correct_latency_ms": 320.0,
       "p95_first_correct_latency_ms": 617.5999999999995,
-      "p95_recognizer_plus_stabilizer_ms": 3.006390016525984,
+      "processing_window_count": 2448,
+      "p50_recognizer_plus_stabilizer_ms": 2.8620999946724623,
+      "p95_recognizer_plus_stabilizer_ms": 3.2589000184088945,
+      "raw_jitter_contributor_count": 106,
+      "stabilized_jitter_contributor_count": 101,
       "mean_raw_visible_label_jitter_rate": 0.025701499758103534,
       "mean_stabilized_visible_label_jitter_rate": 0.003752160930378752,
       "latency_scope": "steady clip start through backend stable decision; excludes capture, browser scheduling, WebSocket, and paint"
@@ -634,9 +655,19 @@
           "G_minor"
         ]
       },
+      "first_stable_contributor_count": 96,
+      "first_stable_missing_count": 48,
+      "first_correct_contributor_count": 93,
+      "first_correct_missing_count": 51,
+      "p50_first_stable_latency_ms": 384.0,
       "p95_first_stable_latency_ms": 656.0,
+      "p50_first_correct_latency_ms": 384.0,
       "p95_first_correct_latency_ms": 601.5999999999995,
-      "p95_recognizer_plus_stabilizer_ms": 2.971949987113476,
+      "processing_window_count": 1296,
+      "p50_recognizer_plus_stabilizer_ms": 2.815949992509559,
+      "p95_recognizer_plus_stabilizer_ms": 3.214300020772498,
+      "raw_jitter_contributor_count": 104,
+      "stabilized_jitter_contributor_count": 95,
       "mean_raw_visible_label_jitter_rate": 0.04410485347985348,
       "mean_stabilized_visible_label_jitter_rate": 0.003508771929824561,
       "latency_scope": "steady clip start through backend stable decision; excludes capture, browser scheduling, WebSocket, and paint"
@@ -720,9 +751,19 @@
           "G_minor"
         ]
       },
+      "first_stable_contributor_count": 83,
+      "first_stable_missing_count": 61,
+      "first_correct_contributor_count": 82,
+      "first_correct_missing_count": 62,
+      "p50_first_stable_latency_ms": 512.0,
       "p95_first_stable_latency_ms": 755.1999999999989,
+      "p50_first_correct_latency_ms": 512.0,
       "p95_first_correct_latency_ms": 640.0,
-      "p95_recognizer_plus_stabilizer_ms": 2.945314988028258,
+      "processing_window_count": 720,
+      "p50_recognizer_plus_stabilizer_ms": 2.7999999874737114,
+      "p95_recognizer_plus_stabilizer_ms": 3.170365012192633,
+      "raw_jitter_contributor_count": 95,
+      "stabilized_jitter_contributor_count": 78,
       "mean_raw_visible_label_jitter_rate": 0.039473684210526314,
       "mean_stabilized_visible_label_jitter_rate": 0.0,
       "latency_scope": "steady clip start through backend stable decision; excludes capture, browser scheduling, WebSocket, and paint"

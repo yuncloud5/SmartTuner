@@ -23,12 +23,16 @@ from app.evaluation.errors import AudioLoadError, RecoverablePredictionError
 from app.evaluation.manifest import (
     MANIFEST_FIELDS,
     ManifestValidationError,
+    audio_set_identity,
     load_manifest,
+    load_manifest_snapshot,
+    verified_audio_set_identity,
 )
 from app.evaluation.metrics import classification_metrics
 from app.evaluation.piano import PianoEvaluator
 from app.evaluation.protocol import Prediction
 from app.evaluation.registry import EvaluatorRegistry, UnsupportedEvaluatorError
+from app.evaluation.result_validation import load_validated_result
 from app.evaluation.runner import GENERATED_RESULT_FILES, evaluate_manifest
 from app.music.note_converter import NoteInfo, midi_to_frequency, midi_to_note_name
 from scripts.generate_synthetic_piano_fixture import generate_fixture
@@ -972,6 +976,69 @@ def test_manifest_digest_uses_immutable_bytes_captured_before_prediction(
 
     assert manifest.read_text(encoding="utf-8") == "mutated after loading"
     assert summary["manifest_sha256"] == expected_digest
+
+
+def test_selected_audio_identity_changes_with_bytes_and_checks_companion(
+    tmp_path: Path,
+) -> None:
+    _write_wav(tmp_path / "a4.wav")
+    manifest = tmp_path / "manifest.csv"
+    _write_manifest(manifest, [_row()])
+    snapshot = load_manifest_snapshot(manifest)
+    identity = audio_set_identity(snapshot.path, list(snapshot.rows))
+    (tmp_path / "manifest_summary.json").write_text(
+        json.dumps(
+            {
+                "audio_sets": {
+                    "test": {
+                        "sha256": identity.sha256,
+                        "file_count": identity.file_count,
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert (
+        verified_audio_set_identity(snapshot.path, list(snapshot.rows), "test")
+        == identity
+    )
+    (tmp_path / "a4.wav").write_bytes(b"changed")
+    with pytest.raises(ManifestValidationError, match="audio bytes differ"):
+        verified_audio_set_identity(snapshot.path, list(snapshot.rows), "test")
+
+
+def test_raw_result_validator_rejects_stale_summary_and_confusion(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manifest, output = _evaluation_fixture(tmp_path)
+    monkeypatch.setattr(
+        "app.evaluation.piano.PianoRecognizer",
+        lambda sample_rate: _Recognizer(_note(69)),
+    )
+    evaluate_manifest(manifest, "test", output)
+    summary_path = output / "summary.json"
+    confusion_path = output / "confusion_matrix.csv"
+    original_summary = summary_path.read_text(encoding="utf-8")
+    original_confusion = confusion_path.read_text(encoding="utf-8")
+
+    load_validated_result(output)
+    summary = json.loads(original_summary)
+    summary["note_accuracy"] = 0.123
+    summary_path.write_text(json.dumps(summary), encoding="utf-8")
+    with pytest.raises(ValueError, match="summary.note_accuracy differs"):
+        load_validated_result(output)
+
+    summary_path.write_text(original_summary, encoding="utf-8")
+    rows = list(csv.reader(original_confusion.splitlines()))
+    rows[1][-1] = str(int(rows[1][-1]) + 1)
+    confusion_path.write_text(
+        "\n".join(",".join(row) for row in rows) + "\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="confusion matrix differs"):
+        load_validated_result(output)
 
 
 def test_runner_rejects_root_like_output_targets(tmp_path: Path) -> None:

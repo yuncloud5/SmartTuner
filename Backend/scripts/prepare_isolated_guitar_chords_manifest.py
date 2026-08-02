@@ -18,7 +18,11 @@ if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
 from app.chord.models import CHORD_LABELS
-from app.evaluation.manifest import MANIFEST_FIELDS
+from app.evaluation.manifest import (  # noqa: E402
+    MANIFEST_FIELDS,
+    audio_set_identity,
+    load_manifest_snapshot,
+)
 from scripts.fetch_isolated_guitar_chords import LICENSE, REVISION, SOURCE_URL
 
 
@@ -90,6 +94,8 @@ def write_manifest(root: Path, overwrite: bool = False) -> tuple[Path, Path]:
         handle.flush()
         os.fsync(handle.fileno())
     os.replace(temporary, manifest)
+    snapshot = load_manifest_snapshot(manifest)
+    identity = audio_set_identity(snapshot.path, list(snapshot.rows))
     summary = {
         "dataset": "Isolated Guitar Chords Dataset",
         "revision": REVISION,
@@ -101,6 +107,12 @@ def write_manifest(root: Path, overwrite: bool = False) -> tuple[Path, Path]:
         "clip_policy": "center 0.768 seconds",
         "training_boundary": "upstream Train not used or indexed",
         "limitations": "single reported player and single acoustic guitar",
+        "audio_sets": {
+            "test": {
+                "sha256": identity.sha256,
+                "file_count": identity.file_count,
+            }
+        },
     }
     summary_path.write_text(
         json.dumps(summary, indent=2, sort_keys=True) + "\n",

@@ -15,10 +15,12 @@ import uuid
 
 from app.evaluation.audio import RESAMPLE_METHOD, load_audio
 from app.evaluation.errors import AudioLoadError, RecoverablePredictionError
+from app.evaluation.environment import stage4_environment_identity
 from app.evaluation.manifest import (
     MANIFEST_SCHEMA_VERSION,
     ManifestRow,
     load_manifest_snapshot,
+    verified_audio_set_identity,
 )
 from app.evaluation.metrics import classification_metrics
 from app.evaluation.protocol import Prediction
@@ -441,6 +443,7 @@ def evaluate_manifest(
         task, instrument, sample_rate=sample_rate
     )
     canonical_labels = tuple(evaluator.canonical_labels)
+    audio_identity = verified_audio_set_identity(snapshot.path, selected_rows, split)
     plan = _plan_output_directory(output_path, overwrite)
 
     prediction_rows: list[dict[str, Any]] = []
@@ -501,6 +504,9 @@ def evaluate_manifest(
         "schema_version": MANIFEST_SCHEMA_VERSION,
         "algorithm_identifier": evaluator.algorithm_identifier,
         "manifest_sha256": snapshot.sha256,
+        "audio_set_sha256": audio_identity.sha256,
+        "audio_file_count": audio_identity.file_count,
+        "environment": stage4_environment_identity(),
         "split": split,
         "config": {
             "sample_rate": sample_rate,

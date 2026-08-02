@@ -188,9 +188,10 @@ Stage 5 之后
 2. **已完成**：GuitarSet 按演奏者隔离 `00-01 development / 02-05 test`；Isolated 只使用 upstream Test 并排除 Train/Noise；Iowa 固定 33 文件与切片，不按预测挑样本。
 3. **已完成**：开发集锁定 CQT 稳态评估器，输出 24 类混淆矩阵、逐类 F1、大/小三和弦指标、失败案例和数据集比较。
 4. **已完成**：运行钢琴准确率/音分、确定性白噪声、窗口、hop、稳定化抖动、合成/真实与后端稳态片段延迟实验；保存命令、raw、CSV、JSON 和 PNG。
-5. **未完成，转 Stage 6**：Chrome/Edge、浏览器麦克风、UI paint、10 分钟连续运行和真实乐器端到端时间戳。
+5. **已完成**：精确锁定 34 包实验环境；manifest companion 与 raw 同时绑定所选音频字节；开发 7 候选账本、raw 三文件交叉重算、下载 partial 先校验和事务目录发布均有回归。
+6. **未完成，转 Stage 6**：Chrome/Edge、浏览器麦克风、UI paint、10 分钟连续运行和真实乐器端到端时间戳。
 
-验收证据：Iowa N=33，accuracy `0.4848`、正确样本 MAE `11.30 cents`，失败；GuitarSet cross-player N=973，Macro-F1 `0.6102`，失败；Isolated N=144，Macro-F1 `0.9650`，通过最低指标；产品 STFT 首次 stable P95 在三组 hop 均 `>500 ms`，失败。最终代码上后端 `564 passed, 6 warnings`，Stage 4 核心 trace 行覆盖率 `84%-100%`，前端 `67 passed` 且 V8 Statements/Lines `91.73%`，类型检查与生产构建通过并保留 `>500 kB` 警告。所有数字可追溯到固定清单 SHA、原始结果和图表；通过与失败均未外推。
+验收证据：Iowa N=33，accuracy `0.4848`、正确样本 MAE `11.30 cents`，失败；GuitarSet cross-player N=973，Macro-F1 `0.6102`，失败；Isolated N=144，Macro-F1 `0.9650`，通过最低指标；产品 STFT 首次 stable P95 在三组 hop 均 `>500 ms`，失败。所有数字可追溯到固定 manifest SHA、selected-audio SHA、环境 lock SHA、原始结果和图表；通过与失败均未外推。审查修复后的后端完整回归为 `575 passed, 6 warnings`；前端为 `67 passed`，V8 Statements/Lines `91.73%`、Branches `86.71%`、Functions `87.50%`，生产构建通过并保留大 chunk 警告。
 
 阶段判定：Stage 4 的目标是建立并执行可信实验，而不是保证所有算法天然达标，因此本阶段可以收口并进入 Stage 5；上述失败仍阻塞最终毕业设计“全部指标达标”的定义，不能在 Stage 7 被文案覆盖。
 

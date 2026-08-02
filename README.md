@@ -126,6 +126,8 @@ SmartTuner 是一个面向吉他与钢琴学习者的网页端音频分析系统
 
 公开数据和实验的完整来源、参数、命令、原始结果、图表、结论与局限性见 [Stage 4 实验报告](docs/experiments/stage4/STAGE4_REPORT.md)。
 
+证据链同时绑定 manifest SHA、所选音频集合 SHA 和 `requirements-stage4-lock.txt` SHA；开发集 7 候选账本选回 `locked-768`。汇总器会从 predictions 重算指标/混淆矩阵，并通过 staging 整目录发布，避免同长度陈旧 raw 或中断写入被包装成一致结果。
+
 | 实验 | 结果 | 判定边界 |
 | --- | --- | --- |
 | Iowa 真实钢琴单音 | N=33；accuracy `0.4848`；coverage `0.6970`；正确样本 MAE `11.30 cents` | **失败**；单钢琴/演奏者，固定切片暴露不等长前导空白、弱音门限和高音次谐波问题 |
@@ -139,7 +141,7 @@ SmartTuner 是一个面向吉他与钢琴学习者的网页端音频分析系统
 
 **Stage 4 状态：实验设施与量化证据完成，指标并非全部通过。** 和弦存在一个满足最低 Macro-F1 的外部测试，可进入 Stage 5 练习闭环；钢琴公开样本、和弦跨演奏者和 500 ms 实时门槛仍是最终毕业设计的阻塞性质量债务。用户决定此前基础钢琴人工验证直接按通过推进，这不会生成缺失的浏览器、延迟或准确率数字。
 
-Stage 4 最终代码上：后端完整回归 `564 passed, 6 warnings`；Python 标准库 trace 的核心行覆盖率为 `ChordRecognizer 84%`、Stage 4 CQT `93%`、`PianoEvaluator 100%`、`PianoRecognizer 90%`、evaluation runner `93%`；前端 `67 passed`，V8 Statements/Lines `91.73%`、Branches `86.71%`、Functions `87.50%`；生产构建通过，JavaScript `1,064.45 kB`（gzip `352.53 kB`），仍有 `>500 kB` 警告。
+Stage 4 最终代码上：后端完整回归 `575 passed, 6 warnings`；Python 标准库 trace 的核心行覆盖率为 `ChordRecognizer 84%`、Stage 4 CQT `93%`、`PianoEvaluator 100%`、`PianoRecognizer 90%`、evaluation runner `93%`；前端 `67 passed`，V8 Statements/Lines `91.73%`、Branches `86.71%`、Functions `87.50%`；生产构建通过，JavaScript `1,064.45 kB`（gzip `352.53 kB`），仍有 `>500 kB` 警告。
 
 ## 项目结构
 

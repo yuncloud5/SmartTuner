@@ -24,9 +24,11 @@ Stage 4 已建立可复现的数据下载、校验、清单、评估、原始结
 
 下载器不仅检查 HTTP 成功：GuitarSet 固定 Zenodo 文件大小与 MD5，Isolated 固定提交、LFS SHA-256 和长度，Iowa 固定 33 个 AIFF 的长度与 SHA-256。压缩包解压拒绝绝对路径、目录穿越和符号链接。原始音频与下载缓存由 Git 忽略；仓库只跟踪脚本、数据元信息、清单和可审查结果。
 
+结果还绑定所选 split 的实际音频字节，而不只绑定 manifest：GuitarSet development/test 的音频集合 SHA-256 分别为 `c2f2dfb1...b137f7`（60 个文件）与 `ad645f7d...ddd8c2`（115 个文件），Isolated test 为 `73e43bca...88eb7`（144 个文件），Iowa test 为 `71b68325...afa97`（33 个文件）。完整 64 位值写入 companion、raw summary 与汇总 CSV；评估前若字节与 companion 不同会直接失败。
+
 ## 3. 环境与算法配置
 
-本次运行环境为 Windows、Python `3.12.3`、NumPy `1.26.4`、SciPy `1.13.1`、librosa `0.11.0`、soundfile `0.14.0`、matplotlib `3.9.2`。这不是 Python 3.11 干净安装证明，而且活动 librosa 版本与当前 requirements 的 `<0.11` 约束存在漂移；Stage 6 必须重新锁定环境。
+本次运行环境为 Windows、CPython `3.12.3`、NumPy `1.26.4`、SciPy `1.13.1`、librosa `0.11.0`、soundfile `0.14.0`、matplotlib `3.9.2`。用于生成 raw 和图表的 34 个包已精确写入 `Backend/requirements-stage4-lock.txt`，锁文件 SHA-256 为 `8b9fcf75c58878ae521a9dbd41978a56c6245193cfc7e20edea12c60e5c8b2b5`；每份 summary 同时记录 Python、平台、CPU 和锁 SHA。它仍不是项目整体 Python 3.11/CUDA/浏览器环境证明。
 
 ### 3.1 锁定的稳态和弦评估器
 
@@ -44,6 +46,8 @@ Stage 4 已建立可复现的数据下载、校验、清单、评估、原始结
 
 它复用产品 `ChordRecognizer` 的原始 RMS 门限、去直流、归一化、模板分类和拒识编排，只替换满足结构协议的特征提取器。768 ms 窗本身已经不适合作为 500 ms 实时方案，因此算法标识和结果摘要明确写为 `offline-steady-clip-not-realtime`。
 
+开发选择由 [candidate_ledger.csv](development-selection/candidate_ledger.csv)、[逐候选预测](development-selection/predictions.csv) 和 [selection.json](development-selection/selection.json) 固化：7 个候选只读取 development，按 Macro-F1、accuracy、coverage 排序，完全相同才优先冻结基线；最终选回 `locked-768`。账本能复现候选与规则，但不能密码学证明历史墙钟顺序，因此首次 test 的“未看”边界仍依赖本报告和提交历史，而不是事后生成的时间证明。
+
 ### 3.2 产品实时和弦路径
 
 实时实验没有把 CQT 偷换进产品。它继续使用 4096 samples 的 STFT/功率谱/chroma 中值、产品门限，以及 5 窗 3 票的 `ChordStabilizer`。实验比较 hop `512/1024/2048`，记录首次 stable、首次正确 stable、最终 stable、逐窗算法耗时和可见标签相邻变化率。
@@ -57,27 +61,36 @@ Iowa 直接调用 `piano-single-note-product-yin-v1`：16 kHz、4096 samples、A
 从仓库根目录执行。第一次运行会下载约数百 MB 的公开音频；输出目录存在时，生成脚本默认拒绝覆盖，只有审阅后才能显式加入 `--overwrite`。
 
 ```powershell
+# 仅用于重现实验数字的精确环境；不安装 TensorFlow/CUDA/Web 服务
+py -3.12 -m venv .venv-stage4
+.\.venv-stage4\Scripts\python -m pip install -r Backend\requirements-stage4-lock.txt
+.\.venv-stage4\Scripts\python Backend\scripts\verify_stage4_environment.py
+. .\.venv-stage4\Scripts\Activate.ps1
+
 # GuitarSet：下载、按演奏者切分、开发锁参、一次测试
 python Backend/scripts/fetch_guitarset.py --output experiments/datasets/guitarset-v1.1.0
-python Backend/scripts/prepare_guitarset_manifest.py --dataset-root experiments/datasets/guitarset-v1.1.0
-python Backend/scripts/evaluate_stage4_chords.py --manifest experiments/datasets/guitarset-v1.1.0/manifest.csv --split development --output experiments/results/guitarset-v1.1.0-development-cqt-locked
-python Backend/scripts/evaluate_stage4_chords.py --manifest experiments/datasets/guitarset-v1.1.0/manifest.csv --split test --output experiments/results/guitarset-v1.1.0-test-cqt-locked
+python Backend/scripts/prepare_guitarset_manifest.py --dataset-root experiments/datasets/guitarset-v1.1.0 --overwrite
+python Backend/scripts/select_stage4_chord_config.py --manifest experiments/datasets/guitarset-v1.1.0/manifest.csv --output experiments/reproduced/stage4/development-selection
+python Backend/scripts/evaluate_stage4_chords.py --manifest experiments/datasets/guitarset-v1.1.0/manifest.csv --split development --output experiments/reproduced/stage4/raw/guitarset-development
+python Backend/scripts/evaluate_stage4_chords.py --manifest experiments/datasets/guitarset-v1.1.0/manifest.csv --split test --output experiments/reproduced/stage4/raw/guitarset-test
 
 # 外部隔离和弦 Test；Train/Noise 不进入这次评测
 python Backend/scripts/fetch_isolated_guitar_chords.py --output experiments/datasets/isolated-guitar-chords-873968c
-python Backend/scripts/prepare_isolated_guitar_chords_manifest.py --dataset-root experiments/datasets/isolated-guitar-chords-873968c
-python Backend/scripts/evaluate_stage4_chords.py --manifest experiments/datasets/isolated-guitar-chords-873968c/manifest.csv --split test --output experiments/results/isolated-guitar-chords-873968c-test-cqt-locked
-python Backend/scripts/run_stage4_experiments.py --manifest experiments/datasets/isolated-guitar-chords-873968c/manifest.csv --output docs/experiments/stage4/isolated-holdout-ablations
+python Backend/scripts/prepare_isolated_guitar_chords_manifest.py --dataset-root experiments/datasets/isolated-guitar-chords-873968c --overwrite
+python Backend/scripts/evaluate_stage4_chords.py --manifest experiments/datasets/isolated-guitar-chords-873968c/manifest.csv --split test --output experiments/reproduced/stage4/raw/isolated-test
+python Backend/scripts/run_stage4_experiments.py --manifest experiments/datasets/isolated-guitar-chords-873968c/manifest.csv --output experiments/reproduced/stage4/isolated-holdout-ablations
 
 # 真实钢琴固定子集
 python Backend/scripts/fetch_iowa_piano.py --output experiments/datasets/iowa-piano-2001
-python Backend/scripts/prepare_iowa_piano_manifest.py --root experiments/datasets/iowa-piano-2001
-python Backend/scripts/evaluate_manifest.py --manifest experiments/datasets/iowa-piano-2001/manifest.csv --split test --output experiments/results/iowa-piano-2001-stage4-v1 --sample-rate 16000
+python Backend/scripts/prepare_iowa_piano_manifest.py --root experiments/datasets/iowa-piano-2001 --overwrite
+python Backend/scripts/evaluate_manifest.py --manifest experiments/datasets/iowa-piano-2001/manifest.csv --split test --output experiments/reproduced/stage4/raw/iowa-test --sample-rate 16000
 
 # 把忽略目录中的原始结果复制为仓库内可审查产物并绘图
-python Backend/scripts/summarize_stage4_results.py --result guitarset-development=experiments/results/guitarset-v1.1.0-development-cqt-locked --result guitarset-test=experiments/results/guitarset-v1.1.0-test-cqt-locked --result isolated-test=experiments/results/isolated-guitar-chords-873968c-test-cqt-locked --output docs/experiments/stage4/evaluation
-python Backend/scripts/summarize_stage4_piano.py --result experiments/results/iowa-piano-2001-stage4-v1 --output docs/experiments/stage4/piano-evaluation
+python Backend/scripts/summarize_stage4_results.py --result guitarset-development=experiments/reproduced/stage4/raw/guitarset-development --result guitarset-test=experiments/reproduced/stage4/raw/guitarset-test --result isolated-test=experiments/reproduced/stage4/raw/isolated-test --output experiments/reproduced/stage4/evaluation
+python Backend/scripts/summarize_stage4_piano.py --result experiments/reproduced/stage4/raw/iowa-test --output experiments/reproduced/stage4/piano-evaluation
 ```
+
+上述 `experiments/reproduced/stage4/` 在 fresh checkout 中不存在，因此命令不会撞到已跟踪论文产物；重复运行时改用新目录，或在比较旧目录后显式加 `--overwrite`。三个汇总/实验生成器都会先在 sibling staging 目录完成全部文件，再整目录发布，失败时保留旧目录。
 
 ## 5. 实验结果
 
@@ -97,7 +110,7 @@ python Backend/scripts/summarize_stage4_piano.py --result experiments/results/io
 
 结论：**失败**。固定切片的初衷是避免看预测后挑最容易的片段，但 Iowa 文件的前导空白并不统一；例如 A0 的有效起音约在 4 秒附近，固定 0.15 秒片段被静音门限拒绝。高音区还有弱力度低于 `1e-3` 门限、YIN 半频/次谐波错误，以及历史钢琴高音实际频率跨越十二平均律最近音边界等现象。以上诊断发生在首次测试结果之后，不能用后验移动切片或改门限覆盖原始独立分数。下一轮若修复，应把这 33 条降为开发诊断集，并对未查看过的文件或另一钢琴做一次新测试。
 
-处理耗时 P95 为 `1.76 ms`，但最大值 `1642.27 ms` 出现在 `iowa-Piano.ff.Eb2` 的首次实际 YIN 调用，反映库冷启动。33 条的小样本总体 P95恰好排除了单个冷启动，不能单独用于实时结论。
+处理耗时 P95 为 `1.78 ms`，但最大值 `1603.09 ms` 出现在 `iowa-Piano.ff.Eb2` 的首次实际 YIN 调用，反映库冷启动。33 条的小样本总体 P95 恰好排除了单个冷启动，不能单独用于实时结论。
 
 ### E3/E4：24 类和弦分类与混淆矩阵
 
@@ -106,9 +119,9 @@ python Backend/scripts/summarize_stage4_piano.py --result experiments/results/io
 
 | 数据/split | N | accuracy | Macro-F1 | coverage | major accuracy | minor accuracy | 算法 P95 ms |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| GuitarSet development | 543 | 0.7937 | 0.7592 | 0.9503 | 0.8080 | 0.7535 | 58.97 |
-| GuitarSet cross-player test | 973 | 0.6578 | 0.6102 | 0.9126 | 0.6843 | 0.5827 | 59.11 |
-| Isolated external test | 144 | 0.9653 | 0.9650 | 1.0000 | 0.9722 | 0.9583 | 86.45 |
+| GuitarSet development | 543 | 0.7937 | 0.7592 | 0.9503 | 0.8080 | 0.7535 | 85.37 |
+| GuitarSet cross-player test | 973 | 0.6578 | 0.6102 | 0.9126 | 0.6843 | 0.5827 | 84.22 |
+| Isolated external test | 144 | 0.9653 | 0.9650 | 1.0000 | 0.9722 | 0.9583 | 84.70 |
 
 结论：Isolated 测试超过最低与目标 Macro-F1；GuitarSet 按演奏者隔离的测试明显失败，且 minor 比 major 更弱。GuitarSet test 最低的逐类 F1 包括 `C_minor 0.10`、`F#_minor 0.2353`、`D#_minor 0.24`、`B_minor 0.2759`。不能把 Isolated 的六条/类均衡结果推广到连续演奏、更多演奏者或更多吉他。
 
@@ -133,9 +146,9 @@ Isolated 仅有 5 个错误：`C_major→E_minor`、`D#_minor→C#_minor`、`F_m
 
 | CQT 窗 | Macro-F1 | accuracy | P95 algorithm ms |
 | ---: | ---: | ---: | ---: |
-| 384 ms | 0.9577 | 0.9583 | 80.08 |
-| 512 ms | 0.9650 | 0.9653 | 86.61 |
-| 768 ms | 0.9650 | 0.9653 | 86.60 |
+| 384 ms | 0.9577 | 0.9583 | 85.82 |
+| 512 ms | 0.9650 | 0.9653 | 84.06 |
+| 768 ms | 0.9650 | 0.9653 | 80.87 |
 
 384 ms 是后续实时候选，但只允许在新的未查看数据上确认。
 
@@ -181,12 +194,12 @@ Isolated 仅有 5 个错误：`C_major→E_minor`、`D#_minor→C#_minor`、`F_m
 
 | 检查 | 命令 | 当前结果 |
 | --- | --- | --- |
-| 后端完整回归 | `cd Backend; python -m pytest -q` | `564 passed, 6 warnings` |
+| 后端完整回归 | `cd Backend; python -m pytest -q` | `575 passed, 6 warnings` |
 | Stage 4 聚焦测试 | 数据集、CQT、实验、汇总和统一 runner 测试 | 已包含在完整回归；直接 CLI `--help` 另有子进程回归 |
 | Stage 4 核心行覆盖率 | Python 标准库 `trace --count --missing --summary`，85 项聚焦测试 | `ChordRecognizer 84%`、`Stage4 CQT 93%`、`PianoEvaluator 100%`、`PianoRecognizer 90%`、evaluation runner `93%` |
 | 前端测试与 V8 覆盖率 | `npm run test:coverage` | `67 passed`；Statements/Lines `91.73%`、Branches `86.71%`、Functions `87.50%` |
 | 前端类型检查/生产构建 | `npm run build` | 通过；JS `1,064.45 kB`，gzip `352.53 kB`，保留 `>500 kB` 警告 |
-| 定向静态类型检查 | `python -m mypy ... --ignore-missing-imports --follow-imports=skip` | 8 个 Stage 4 核心源码无问题 |
+| 定向静态类型检查 | `python -m mypy ... --ignore-missing-imports --follow-imports=skip` | 9 个 Stage 4 核心源码无问题 |
 
 后端 warnings 包括 Starlette/httpx 弃用提示、Paramiko 加密算法弃用提示和 librosa CQT 尾部短帧 `n_fft=1024` 提示；当前未隐藏。标准库 trace 与前端 V8 是不同覆盖率工具，不能求平均。
 
@@ -195,6 +208,10 @@ Isolated 仅有 5 个错误：`C_major→E_minor`、`D#_minor→C#_minor`、`F_m
 ```text
 docs/experiments/stage4/
 ├── STAGE4_REPORT.md
+├── development-selection/
+│   ├── candidate_ledger.csv
+│   ├── predictions.csv
+│   └── selection.json
 ├── evaluation/
 │   ├── raw/<dataset>/{predictions,summary,confusion_matrix}
 │   ├── dataset_comparison.csv/.png

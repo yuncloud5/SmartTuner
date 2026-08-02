@@ -28,7 +28,11 @@ if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
 from app.chord.models import CHORD_LABELS
-from app.evaluation.manifest import MANIFEST_FIELDS
+from app.evaluation.manifest import (  # noqa: E402
+    MANIFEST_FIELDS,
+    audio_set_identity,
+    load_manifest_snapshot,
+)
 
 
 SOURCE_URL = "https://doi.org/10.5281/zenodo.3371780"
@@ -228,6 +232,18 @@ def write_manifest(dataset_root: Path, overwrite: bool = False) -> tuple[Path, P
         os.fsync(handle.fileno())
     os.replace(temporary, manifest)
 
+    snapshot = load_manifest_snapshot(manifest)
+    audio_sets = {}
+    for split in ("development", "test"):
+        identity = audio_set_identity(
+            snapshot.path,
+            [row for row in snapshot.rows if row.split == split],
+        )
+        audio_sets[split] = {
+            "sha256": identity.sha256,
+            "file_count": identity.file_count,
+        }
+
     split_counts = Counter(str(row["split"]) for row in rows)
     label_counts: dict[str, Counter[str]] = defaultdict(Counter)
     for row in rows:
@@ -258,6 +274,7 @@ def write_manifest(dataset_root: Path, overwrite: bool = False) -> tuple[Path, P
             split: dict(sorted(counts.items()))
             for split, counts in sorted(label_counts.items())
         },
+        "audio_sets": audio_sets,
     }
     summary_path.write_text(
         json.dumps(summary, indent=2, sort_keys=True) + "\n",

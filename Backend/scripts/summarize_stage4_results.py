@@ -23,6 +23,8 @@ if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
 from app.chord.models import CHORD_LABELS
+from app.evaluation.publication import staged_output_directory
+from app.evaluation.result_validation import load_validated_result
 
 
 KNOWN_RESULT_FILES = ("predictions.csv", "summary.json", "confusion_matrix.csv")
@@ -72,18 +74,10 @@ def per_class_metrics(
 
 
 def _read_result(name: str, directory: Path) -> dict[str, Any]:
-    missing = [file for file in KNOWN_RESULT_FILES if not (directory / file).is_file()]
-    if missing:
-        raise FileNotFoundError(f"{name} misses result files: {missing}")
-    summary = json.loads((directory / "summary.json").read_text(encoding="utf-8"))
-    with (directory / "predictions.csv").open(encoding="utf-8", newline="") as handle:
-        predictions = list(csv.DictReader(handle))
-    with (directory / "confusion_matrix.csv").open(
-        encoding="utf-8", newline=""
-    ) as handle:
-        confusion = list(csv.DictReader(handle))
-    if summary.get("sample_counts", {}).get("all") != len(predictions):
-        raise ValueError(f"{name} prediction count differs from summary")
+    try:
+        summary, predictions, confusion = load_validated_result(directory)
+    except (FileNotFoundError, ValueError) as error:
+        raise type(error)(f"{name}: {error}") from error
     return {"summary": summary, "predictions": predictions, "confusion": confusion}
 
 
@@ -129,20 +123,16 @@ def _confusion_plot(name: str, rows: list[dict[str, str]], output: Path) -> None
 def consolidate(
     result_specs: dict[str, Path], output: Path, overwrite: bool = False
 ) -> dict[str, Any]:
-    raw = str(output).strip()
     workspace_root = Path(__file__).resolve().parents[2]
-    if raw in {"", ".", ".."} or output in {
-        Path.cwd().resolve(),
-        Path.home().resolve(),
-        Path(output.anchor),
-        workspace_root,
-    }:
-        raise ValueError("output must be an explicit non-root report directory")
-    if output.exists() and not output.is_dir():
-        raise ValueError(f"output is not a directory: {output}")
-    if output.exists() and not overwrite:
-        raise FileExistsError(f"output exists: {output}; pass --overwrite")
-    output.mkdir(parents=True, exist_ok=True)
+    with staged_output_directory(
+        output,
+        overwrite=overwrite,
+        workspace_root=workspace_root,
+    ) as staging:
+        return _consolidate_into(result_specs, staging)
+
+
+def _consolidate_into(result_specs: dict[str, Path], output: Path) -> dict[str, Any]:
 
     loaded = {name: _read_result(name, path) for name, path in result_specs.items()}
     comparison: list[dict[str, Any]] = []
@@ -157,6 +147,9 @@ def consolidate(
                 "dataset": name,
                 "split": summary["split"],
                 "manifest_sha256": summary["manifest_sha256"],
+                "audio_set_sha256": summary["audio_set_sha256"],
+                "audio_file_count": summary["audio_file_count"],
+                "environment_lock_sha256": summary["environment"]["lock_sha256"],
                 "sample_count": summary["sample_counts"]["all"],
                 "accuracy": summary["note_accuracy"],
                 "macro_f1": summary["macro_f1"],
@@ -211,8 +204,12 @@ def consolidate(
             "notes",
         ],
     )
+    environment_locks = {row["environment_lock_sha256"] for row in comparison}
+    if len(environment_locks) != 1:
+        raise ValueError("result environment lock identities differ")
     payload = {
         "schema_version": "smarttuner-stage4-report-v1",
+        "environment_lock_sha256": next(iter(environment_locks)),
         "datasets": comparison,
         "failure_counts": dict(Counter(row["dataset"] for row in failures)),
         "evidence_boundary": (

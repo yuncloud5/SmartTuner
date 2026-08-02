@@ -12,7 +12,7 @@
 # torchaudio>=2.6.0
 
 # === 2. 音频处理核心 ===
-librosa>=0.10.0,<0.11.0   # 锁定 <0.11 避免与 numpy 2.0 的潜在冲突
+librosa>=0.11.0,<0.12.0   # Stage 4 实验与产品回归使用 0.11.x；精确实验环境见 requirements-stage4-lock.txt
 soundfile                  # librosa 后端依赖，比 audioread 更稳
 sounddevice                # 实时麦克风采集 (PortAudio)
 scipy                      # 信号处理基础库

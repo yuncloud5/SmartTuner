@@ -32,8 +32,14 @@ from app.chord.models import (
 from app.chord.recognizer import ChordRecognizer
 from app.evaluation.audio import load_audio
 from app.evaluation.cqt_chord import Stage4CqtChromaExtractor
-from app.evaluation.manifest import ManifestRow, load_manifest_snapshot
+from app.evaluation.environment import stage4_environment_identity
+from app.evaluation.manifest import (
+    ManifestRow,
+    load_manifest_snapshot,
+    verified_audio_set_identity,
+)
 from app.evaluation.metrics import classification_metrics
+from app.evaluation.publication import staged_output_directory
 from app.realtime.chord_stabilizer import ChordStabilizer
 from app.realtime.stabilizer import SignalState
 
@@ -114,19 +120,29 @@ def _p95(values: list[float]) -> float | None:
     return float(np.percentile(values, 95)) if values else None
 
 
+def _p50(values: list[float]) -> float | None:
+    return float(np.percentile(values, 50)) if values else None
+
+
 def _load_test_audio(
     manifest_path: Path,
-) -> tuple[str, list[tuple[ManifestRow, np.ndarray]]]:
+) -> tuple[str, str, int, list[tuple[ManifestRow, np.ndarray]]]:
     snapshot = load_manifest_snapshot(manifest_path)
     rows = [row for row in snapshot.rows if row.split == "test"]
     if not rows or any(
         row.task != "chord" or row.instrument != "guitar" for row in rows
     ):
         raise ValueError("experiment requires a non-empty chord/guitar test split")
-    return snapshot.sha256, [
-        (row, load_audio(row, snapshot.path, target_sample_rate=SAMPLE_RATE))
-        for row in rows
-    ]
+    identity = verified_audio_set_identity(snapshot.path, rows, "test")
+    return (
+        snapshot.sha256,
+        identity.sha256,
+        identity.file_count,
+        [
+            (row, load_audio(row, snapshot.path, target_sample_rate=SAMPLE_RATE))
+            for row in rows
+        ],
+    )
 
 
 def _cqt_studies(
@@ -317,9 +333,19 @@ def _realtime_stft_study(
             * 1000.0,
             "first_stable_metrics": classification_metrics(first_records),
             "final_stable_metrics": classification_metrics(final_records),
+            "first_stable_contributor_count": len(first_latencies),
+            "first_stable_missing_count": len(samples) - len(first_latencies),
+            "first_correct_contributor_count": len(correct_latencies),
+            "first_correct_missing_count": len(samples) - len(correct_latencies),
+            "p50_first_stable_latency_ms": _p50(first_latencies),
             "p95_first_stable_latency_ms": _p95(first_latencies),
+            "p50_first_correct_latency_ms": _p50(correct_latencies),
             "p95_first_correct_latency_ms": _p95(correct_latencies),
+            "processing_window_count": len(processing_times),
+            "p50_recognizer_plus_stabilizer_ms": _p50(processing_times),
             "p95_recognizer_plus_stabilizer_ms": _p95(processing_times),
+            "raw_jitter_contributor_count": len(raw_jitter),
+            "stabilized_jitter_contributor_count": len(display_jitter),
             "mean_raw_visible_label_jitter_rate": float(np.mean(raw_jitter)),
             "mean_stabilized_visible_label_jitter_rate": float(np.mean(display_jitter)),
             "latency_scope": (
@@ -444,21 +470,17 @@ def _plots(output: Path, summary: dict[str, Any]) -> None:
 def run_experiments(
     manifest: Path, output: Path, overwrite: bool = False
 ) -> dict[str, Any]:
-    raw_output = str(output).strip()
     workspace_root = Path(__file__).resolve().parents[2]
-    if raw_output in {"", ".", ".."} or output in {
-        Path.cwd().resolve(),
-        Path.home().resolve(),
-        Path(output.anchor),
-        workspace_root,
-    }:
-        raise ValueError("output must be an explicit non-root experiment directory")
-    if output.exists() and not output.is_dir():
-        raise ValueError(f"output is not a directory: {output}")
-    if output.exists() and not overwrite:
-        raise FileExistsError(f"output exists: {output}; pass --overwrite")
-    output.mkdir(parents=True, exist_ok=True)
-    digest, samples = _load_test_audio(manifest)
+    with staged_output_directory(
+        output,
+        overwrite=overwrite,
+        workspace_root=workspace_root,
+    ) as staging:
+        return _run_experiments_into(manifest, staging)
+
+
+def _run_experiments_into(manifest: Path, output: Path) -> dict[str, Any]:
+    digest, audio_digest, audio_file_count, samples = _load_test_audio(manifest)
     prediction_rows: list[dict[str, Any]] = []
     windows, noise = _cqt_studies(samples, prediction_rows)
     synthetic_real = _synthetic_real_study(noise["clean"]["metrics"], prediction_rows)
@@ -466,6 +488,9 @@ def run_experiments(
     summary = {
         "schema_version": "smarttuner-stage4-experiments-v1",
         "manifest_sha256": digest,
+        "audio_set_sha256": audio_digest,
+        "audio_file_count": audio_file_count,
+        "environment": stage4_environment_identity(),
         "sample_count": len(samples),
         "sample_rate": SAMPLE_RATE,
         "locked_cqt_thresholds": LOCKED_THRESHOLDS,

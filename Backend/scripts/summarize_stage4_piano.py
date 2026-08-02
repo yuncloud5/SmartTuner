@@ -8,6 +8,7 @@ import csv
 import json
 from pathlib import Path
 import shutil
+import sys
 from typing import Any
 
 import matplotlib
@@ -15,6 +16,14 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
+
+# Direct script execution starts with Backend/scripts on sys.path.
+BACKEND_ROOT = Path(__file__).resolve().parents[1]
+if str(BACKEND_ROOT) not in sys.path:
+    sys.path.insert(0, str(BACKEND_ROOT))
+
+from app.evaluation.publication import staged_output_directory
+from app.evaluation.result_validation import load_validated_result
 
 
 KNOWN_RESULT_FILES = ("predictions.csv", "summary.json", "confusion_matrix.csv")
@@ -72,33 +81,21 @@ def _group_metrics(rows: list[dict[str, str]], field: str) -> list[dict[str, Any
 def summarize(result: Path, output: Path, overwrite: bool = False) -> dict[str, Any]:
     """Copy raw evidence, derive transparent groups, and render two plots."""
     workspace_root = Path(__file__).resolve().parents[2]
-    raw_output = str(output).strip()
-    if raw_output in {"", ".", ".."} or output in {
-        Path.cwd().resolve(),
-        Path.home().resolve(),
-        Path(output.anchor),
-        workspace_root,
-    }:
-        raise ValueError("output must be an explicit non-root report directory")
-    missing = [name for name in KNOWN_RESULT_FILES if not (result / name).is_file()]
-    if missing:
-        raise FileNotFoundError(f"result misses files: {missing}")
-    if output.exists() and not output.is_dir():
-        raise ValueError(f"output is not a directory: {output}")
-    if output.exists() and not overwrite:
-        raise FileExistsError(f"output exists: {output}; pass --overwrite")
-    output.mkdir(parents=True, exist_ok=True)
+    with staged_output_directory(
+        output,
+        overwrite=overwrite,
+        workspace_root=workspace_root,
+    ) as staging:
+        return _summarize_into(result, staging)
+
+
+def _summarize_into(result: Path, output: Path) -> dict[str, Any]:
+    summary, predictions, _ = load_validated_result(result)
 
     raw_directory = output / "raw"
     raw_directory.mkdir(exist_ok=True)
     for name in KNOWN_RESULT_FILES:
         shutil.copy2(result / name, raw_directory / name)
-    summary = json.loads((result / "summary.json").read_text(encoding="utf-8"))
-    with (result / "predictions.csv").open(encoding="utf-8", newline="") as handle:
-        predictions = list(csv.DictReader(handle))
-    if summary["sample_counts"]["all"] != len(predictions):
-        raise ValueError("prediction count differs from summary")
-
     enriched = []
     failures = []
     for row in predictions:
@@ -126,6 +123,9 @@ def summarize(result: Path, output: Path, overwrite: bool = False) -> dict[str, 
         "schema_version": "smarttuner-stage4-piano-report-v1",
         "algorithm_identifier": summary["algorithm_identifier"],
         "manifest_sha256": summary["manifest_sha256"],
+        "audio_set_sha256": summary["audio_set_sha256"],
+        "audio_file_count": summary["audio_file_count"],
+        "environment": summary["environment"],
         "sample_count": summary["sample_counts"]["all"],
         "accuracy": summary["note_accuracy"],
         "coverage": summary["recognition_coverage"],

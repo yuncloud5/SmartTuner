@@ -86,13 +86,16 @@ results/<run-name>/
 
 三个数据源的许可、版本、样本数、清单 SHA、完整参数、命令、raw、图表、结果和局限性集中记录在 [Stage 4 实验报告](../docs/experiments/stage4/STAGE4_REPORT.md)。下面只说明脚本职责与最短复现顺序。
 
+先用 CPython `3.12.3` 创建独立环境，安装 `Backend/requirements-stage4-lock.txt`，再运行 `verify_stage4_environment.py`；summary 会记录锁文件 SHA、平台与 CPU。下面输出统一放到 Git 忽略且 fresh checkout 不存在的 `experiments/reproduced/stage4/`，避免直接覆盖已跟踪论文证据。
+
 ### GuitarSet
 
 ```powershell
 python Backend/scripts/fetch_guitarset.py --output experiments/datasets/guitarset-v1.1.0
-python Backend/scripts/prepare_guitarset_manifest.py --dataset-root experiments/datasets/guitarset-v1.1.0
-python Backend/scripts/evaluate_stage4_chords.py --manifest experiments/datasets/guitarset-v1.1.0/manifest.csv --split development --output experiments/results/guitarset-v1.1.0-development-cqt-locked
-python Backend/scripts/evaluate_stage4_chords.py --manifest experiments/datasets/guitarset-v1.1.0/manifest.csv --split test --output experiments/results/guitarset-v1.1.0-test-cqt-locked
+python Backend/scripts/prepare_guitarset_manifest.py --dataset-root experiments/datasets/guitarset-v1.1.0 --overwrite
+python Backend/scripts/select_stage4_chord_config.py --manifest experiments/datasets/guitarset-v1.1.0/manifest.csv --output experiments/reproduced/stage4/development-selection
+python Backend/scripts/evaluate_stage4_chords.py --manifest experiments/datasets/guitarset-v1.1.0/manifest.csv --split development --output experiments/reproduced/stage4/raw/guitarset-development
+python Backend/scripts/evaluate_stage4_chords.py --manifest experiments/datasets/guitarset-v1.1.0/manifest.csv --split test --output experiments/reproduced/stage4/raw/guitarset-test
 ```
 
 下载器固定 Zenodo v1.1.0 两个归档的长度与 MD5；清单只选择 comping 中实际标注仍保留目标根音和大小三度家族的事件。演奏者 `00-01` 只进 development，`02-05` 只进 test。test 已被一次汇总查看，后续不能继续在它上面调参后仍称独立测试。
@@ -101,9 +104,9 @@ python Backend/scripts/evaluate_stage4_chords.py --manifest experiments/datasets
 
 ```powershell
 python Backend/scripts/fetch_isolated_guitar_chords.py --output experiments/datasets/isolated-guitar-chords-873968c
-python Backend/scripts/prepare_isolated_guitar_chords_manifest.py --dataset-root experiments/datasets/isolated-guitar-chords-873968c
-python Backend/scripts/evaluate_stage4_chords.py --manifest experiments/datasets/isolated-guitar-chords-873968c/manifest.csv --split test --output experiments/results/isolated-guitar-chords-873968c-test-cqt-locked
-python Backend/scripts/run_stage4_experiments.py --manifest experiments/datasets/isolated-guitar-chords-873968c/manifest.csv --output docs/experiments/stage4/isolated-holdout-ablations
+python Backend/scripts/prepare_isolated_guitar_chords_manifest.py --dataset-root experiments/datasets/isolated-guitar-chords-873968c --overwrite
+python Backend/scripts/evaluate_stage4_chords.py --manifest experiments/datasets/isolated-guitar-chords-873968c/manifest.csv --split test --output experiments/reproduced/stage4/raw/isolated-test
+python Backend/scripts/run_stage4_experiments.py --manifest experiments/datasets/isolated-guitar-chords-873968c/manifest.csv --output experiments/reproduced/stage4/isolated-holdout-ablations
 ```
 
 下载器固定仓库提交和 144 个 Test WAV 的 LFS SHA-256/长度；Train 和 Noise 不下载、不索引。该源只有一个报告的演奏者和一把吉他，不能作为跨演奏者结论。
@@ -112,16 +115,16 @@ python Backend/scripts/run_stage4_experiments.py --manifest experiments/datasets
 
 ```powershell
 python Backend/scripts/fetch_iowa_piano.py --output experiments/datasets/iowa-piano-2001
-python Backend/scripts/prepare_iowa_piano_manifest.py --root experiments/datasets/iowa-piano-2001
-python Backend/scripts/evaluate_manifest.py --manifest experiments/datasets/iowa-piano-2001/manifest.csv --split test --output experiments/results/iowa-piano-2001-stage4-v1 --sample-rate 16000
+python Backend/scripts/prepare_iowa_piano_manifest.py --root experiments/datasets/iowa-piano-2001 --overwrite
+python Backend/scripts/evaluate_manifest.py --manifest experiments/datasets/iowa-piano-2001/manifest.csv --split test --output experiments/reproduced/stage4/raw/iowa-test --sample-rate 16000
 ```
 
 下载器固定 pp/mf/ff 各 11 个 AIFF 的长度和 SHA-256，并转换为 PCM-16 FLAC。清单在查看预测前统一固定 `offset=0.150 s, duration=0.512 s`。该策略暴露了文件前导空白不一致并导致首次测试失败；结果必须保留，不能看完后移动片段再覆盖为独立测试。
 
 ### 汇总与覆盖
 
-`summarize_stage4_results.py` 和 `summarize_stage4_piano.py` 只读取现有 raw，复制已知结果文件并生成逐类/分组 CSV、失败表和 PNG，不重新调用分类器。输出目录默认必须不存在；重跑只有显式 `--overwrite` 才允许替换已知产物。汇总支持零失败的 header-only CSV，不会因为模型恰好全对而失败。
+`summarize_stage4_results.py` 和 `summarize_stage4_piano.py` 只读取现有 raw，复制已知结果文件并生成逐类/分组 CSV、失败表和 PNG，不重新调用分类器。发布前会从 predictions 重算 aggregate/大小调指标与混淆矩阵，校验 split、source、manifest SHA、音频集合 SHA 和环境锁；任一文件同长度但内容陈旧也会拒绝。输出先写 sibling staging，再整目录替换，因此中断不会留下新旧混合结果；显式 `--overwrite` 会删除旧目录中不再属于生成清单的陈旧文件。
 
 ## 公共数据、真实数据与隐私
 
-公共数据必须保存可重新打开的来源 URL 和明确许可证；必要时在 `notes` 记录版本或下载日期。真实采集应使用匿名 `performer_id`/`instrument_id`，按演奏者、乐器或同一录音会话设置 `group_id`，避免切分泄漏。不要提交录音、姓名、联系方式、访问令牌、绝对本机路径或包含个人信息的结果。公开/真实结果只能在相应 `source_kind` 分组内引用，并同时报告样本数、切分与清单 SHA-256。
+公共数据必须保存可重新打开的来源 URL 和明确许可证；必要时在 `notes` 记录版本或下载日期。真实采集应使用匿名 `performer_id`/`instrument_id`，按演奏者、乐器或同一录音会话设置 `group_id`，避免切分泄漏。不要提交录音、姓名、联系方式、访问令牌、绝对本机路径或包含个人信息的结果。公开/真实结果只能在相应 `source_kind` 分组内引用，并同时报告样本数、切分、清单 SHA-256、所选音频集合 SHA-256 与环境锁 SHA-256。

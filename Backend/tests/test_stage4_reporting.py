@@ -2,17 +2,26 @@
 
 from __future__ import annotations
 
+import csv
+import os
 from pathlib import Path
 import subprocess
 import sys
 
 import pytest
+import soundfile as sf
+
+from app.chord.models import CHORD_LABELS
+from app.evaluation.manifest import MANIFEST_FIELDS
+from app.evaluation.publication import staged_output_directory
 
 from scripts.summarize_stage4_results import (
     _write_csv,
     consolidate,
     per_class_metrics,
 )
+from scripts.verify_stage4_environment import verify
+from scripts.run_stage4_experiments import synthetic_chord
 
 
 def test_per_class_metrics_keeps_false_positive_and_reject_denominators() -> None:
@@ -35,12 +44,133 @@ def test_report_refuses_workspace_output() -> None:
         consolidate({}, Path.cwd())
 
 
+def test_report_refuses_resolved_workspace_alias() -> None:
+    workspace = Path(__file__).resolve().parents[2]
+    with pytest.raises(ValueError, match="explicit non-root"):
+        consolidate({}, workspace / "Backend" / "..", overwrite=True)
+
+
+def test_transactional_directory_publish_rolls_back_and_removes_stale_files(
+    tmp_path: Path,
+) -> None:
+    target = tmp_path / "report"
+    target.mkdir()
+    (target / "old.txt").write_text("old", encoding="utf-8")
+
+    with pytest.raises(RuntimeError, match="injected"):
+        with staged_output_directory(
+            target,
+            overwrite=True,
+            workspace_root=Path.cwd(),
+        ) as staging:
+            (staging / "new.txt").write_text("new", encoding="utf-8")
+            raise RuntimeError("injected")
+    assert (target / "old.txt").read_text(encoding="utf-8") == "old"
+
+    with staged_output_directory(
+        target,
+        overwrite=True,
+        workspace_root=Path.cwd(),
+    ) as staging:
+        (staging / "new.txt").write_text("new", encoding="utf-8")
+    assert (target / "new.txt").read_text(encoding="utf-8") == "new"
+    assert not (target / "old.txt").exists()
+
+
 def test_report_can_publish_header_only_failure_table(tmp_path: Path) -> None:
     path = tmp_path / "failures.csv"
 
     _write_csv(path, [], ["sample_id", "reason"])
 
     assert path.read_text(encoding="utf-8") == "sample_id,reason\n"
+
+
+def test_active_stage4_environment_matches_exact_lock() -> None:
+    result = verify()
+
+    assert result["matches"] is True, result["mismatches"]
+    assert result["package_count"] == 34
+
+
+def test_root_level_selection_evaluation_and_summary_commands(
+    tmp_path: Path,
+) -> None:
+    audio = tmp_path / "audio"
+    audio.mkdir()
+    rows = []
+    for label in CHORD_LABELS:
+        path = audio / f"{label}.wav"
+        sf.write(path, synthetic_chord(label), 16_000, subtype="FLOAT")
+        rows.append(
+            {
+                "sample_id": f"fixture-{label}",
+                "task": "chord",
+                "instrument": "guitar",
+                "split": "development",
+                "source_kind": "synthetic",
+                "group_id": "fixture-development",
+                "audio_path": path.relative_to(tmp_path).as_posix(),
+                "label": label,
+                "offset_seconds": "",
+                "duration_seconds": "",
+                "source_url": "",
+                "license": "",
+                "performer_id": "fixture",
+                "instrument_id": "fixture",
+                "notes": "root-level CLI fixture",
+            }
+        )
+    manifest = tmp_path / "manifest.csv"
+    with manifest.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=MANIFEST_FIELDS, lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(rows)
+
+    workspace = Path(__file__).resolve().parents[2]
+    environment = os.environ.copy()
+    environment.pop("PYTHONPATH", None)
+    commands = [
+        [
+            sys.executable,
+            "Backend/scripts/select_stage4_chord_config.py",
+            "--manifest",
+            str(manifest),
+            "--output",
+            str(tmp_path / "selection"),
+        ],
+        [
+            sys.executable,
+            "Backend/scripts/evaluate_stage4_chords.py",
+            "--manifest",
+            str(manifest),
+            "--split",
+            "development",
+            "--output",
+            str(tmp_path / "evaluation"),
+        ],
+        [
+            sys.executable,
+            "Backend/scripts/summarize_stage4_results.py",
+            "--result",
+            f"fixture={tmp_path / 'evaluation'}",
+            "--output",
+            str(tmp_path / "report"),
+        ],
+    ]
+    for command in commands:
+        completed = subprocess.run(
+            command,
+            cwd=workspace,
+            env=environment,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+        assert completed.returncode == 0, completed.stderr
+
+    assert (tmp_path / "selection" / "candidate_ledger.csv").is_file()
+    assert (tmp_path / "report" / "dataset_comparison.csv").is_file()
 
 
 @pytest.mark.parametrize(
@@ -55,6 +185,8 @@ def test_report_can_publish_header_only_failure_table(tmp_path: Path) -> None:
         "run_stage4_experiments.py",
         "summarize_stage4_results.py",
         "summarize_stage4_piano.py",
+        "select_stage4_chord_config.py",
+        "verify_stage4_environment.py",
     ],
 )
 def test_stage4_script_help_runs_without_pythonpath(script: str) -> None:

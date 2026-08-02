@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import hashlib
+import io
 from pathlib import Path
 
 import numpy as np
@@ -13,6 +15,7 @@ from app.chord.models import CHORD_LABELS
 from app.evaluation.manifest import load_manifest
 from scripts.fetch_isolated_guitar_chords import (
     HoldoutFile,
+    _download,
     _verify,
     load_holdout_index,
 )
@@ -63,8 +66,6 @@ def test_fixed_tree_index_excludes_noise_and_requires_24_by_6(
 def test_file_verification_requires_size_and_sha256(tmp_path: Path) -> None:
     path = tmp_path / "audio.wav"
     path.write_bytes(b"fixed")
-    import hashlib
-
     expected = HoldoutFile(
         path="data/Test/A/audio.wav",
         size=5,
@@ -73,6 +74,33 @@ def test_file_verification_requires_size_and_sha256(tmp_path: Path) -> None:
     _verify(path, expected)
     with pytest.raises(ValueError, match="size mismatch"):
         _verify(path, HoldoutFile(expected.path, 4, expected.sha256))
+
+
+def test_holdout_download_verifies_partial_and_recovers_corrupt_final(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    expected = b"fixed"
+    item = HoldoutFile(
+        path="data/Test/A/audio.wav",
+        size=len(expected),
+        sha256=hashlib.sha256(expected).hexdigest(),
+    )
+    responses = [b"wrong", expected]
+    monkeypatch.setattr(
+        "scripts.fetch_isolated_guitar_chords.urllib.request.urlopen",
+        lambda *args, **kwargs: io.BytesIO(responses.pop(0)),
+    )
+
+    with pytest.raises(ValueError, match="SHA-256 mismatch"):
+        _download(tmp_path, item)
+    target = tmp_path / item.path
+    assert not target.exists()
+    assert not target.with_suffix(".wav.part").exists()
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(b"stale")
+    _download(tmp_path, item)
+    assert target.read_bytes() == expected
 
 
 def test_manifest_indexes_fresh_test_only_with_all_24_classes(

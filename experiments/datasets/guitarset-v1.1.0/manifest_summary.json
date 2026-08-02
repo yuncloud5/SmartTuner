@@ -1,4 +1,14 @@
 {
+  "audio_sets": {
+    "development": {
+      "file_count": 60,
+      "sha256": "c2f2dfb1e90537c9ba04c6fd84b8e83baad96ea11987bc7f1527ab2a20b137f7"
+    },
+    "test": {
+      "file_count": 115,
+      "sha256": "ad645f7d7032270f81ff6e2d7b5a69e04748c627214d5b6827fac98fcdddd8c2"
+    }
+  },
   "clip_seconds": 0.768,
   "dataset": "GuitarSet",
   "label_counts": {
