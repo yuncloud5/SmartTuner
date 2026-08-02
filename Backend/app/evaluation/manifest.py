@@ -10,6 +10,7 @@ import math
 from pathlib import Path
 from typing import Optional
 
+from app.chord.models import parse_chord_label
 from app.music.note_converter import midi_to_note_name, note_name_to_midi
 
 MANIFEST_SCHEMA_VERSION = "smarttuner-evaluation-manifest-v1"
@@ -154,6 +155,16 @@ def _validate_piano_label(label: str, line_number: int) -> None:
         )
 
 
+def _validate_chord_label(label: str, line_number: int) -> None:
+    try:
+        parse_chord_label(label)
+    except (TypeError, ValueError) as error:
+        raise ManifestValidationError(
+            f"line {line_number}: chord label must be one of the canonical 24 classes, "
+            f"got {label!r}"
+        ) from error
+
+
 def _resolve_audio_path(
     manifest_path: Path, audio_path: str, line_number: int
 ) -> Path:
@@ -232,6 +243,8 @@ def _parse_row(
     label = required["label"]
     if task == "single_note" and instrument == "piano":
         _validate_piano_label(label, line_number)
+    elif task == "chord":
+        _validate_chord_label(label, line_number)
     _resolve_audio_path(manifest_path, required["audio_path"], line_number)
 
     source_url = _optional_text(raw["source_url"], "source_url", line_number)

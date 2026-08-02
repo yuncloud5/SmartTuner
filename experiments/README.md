@@ -11,13 +11,13 @@
 | 字段 | 规则 |
 | --- | --- |
 | `sample_id` | 唯一、稳定、非空 |
-| `task` | 当前为 `single_note`；`chord` 保留给 Stage 2 |
+| `task` | `single_note` 或 `chord`；一次所选 split 只能包含一种任务 |
 | `instrument` | `piano` 或 `guitar` |
 | `split` | `development`、`test` 或 `acceptance` |
 | `source_kind` | `synthetic`、`public` 或 `real` |
 | `group_id` | 源录音、演奏者或采集会话分组；同一值只能属于一个 split |
 | `audio_path` | 相对清单文件的 WAV/FLAC 路径，不能逃逸清单目录 |
-| `label` | 钢琴单音为规范升号音名 `A0`–`C8` |
+| `label` | 钢琴单音为规范升号音名 `A0`–`C8`；和弦为 `C_major`、`C_minor` 至 `B_major`、`B_minor` 的 24 类规范标签 |
 | `offset_seconds` | 可选，非负；按源采样率四舍五入到最近采样点 |
 | `duration_seconds` | 可选，必须大于 0；越过音频末尾会拒绝 |
 | `source_url`、`license` | `public` 行必填 |
@@ -29,9 +29,9 @@
 sample_id,task,instrument,split,source_kind,group_id,audio_path,label,offset_seconds,duration_seconds,source_url,license,performer_id,instrument_id,notes
 ```
 
-加载器只读取清单字节一次，并对同一份不可变字节同时做 UTF-8 解码、严格 CSV 解析和 SHA-256；运行期间原路径被修改不会改变本次摘要的清单身份。加载器拒绝错误引号、非法 UTF-8、重复 `sample_id`、不存在/绝对/越界的音频路径、非法枚举、非规范钢琴标签、非有限或负 clip 边界、非正时长、公共样本缺 URL/许可证，以及任何跨 split 的 `group_id`。清单全量通过后才选择 CLI 请求的 split，因此未选中的 split 泄漏也不会被忽略。
+加载器只读取清单字节一次，并对同一份不可变字节同时做 UTF-8 解码、严格 CSV 解析和 SHA-256；运行期间原路径被修改不会改变本次摘要的清单身份。加载器拒绝错误引号、非法 UTF-8、重复 `sample_id`、不存在/绝对/越界的音频路径、非法枚举、非规范钢琴标签、非规范和弦标签、非有限或负 clip 边界、非正时长、公共样本缺 URL/许可证，以及任何跨 split 的 `group_id`。清单全量通过后才选择 CLI 请求的 split，因此未选中的 split 泄漏也不会被忽略。
 
-一次 CLI 所选 split 必须只对应一个 `(task, instrument)` 评估器对；混合单音/和弦或混合乐器会明确失败，防止算法标识与混淆矩阵空间含糊。Stage 2 仍可注册 `chord` 评估器并运行 chord-only 清单，不需要改变清单或输出形状。
+一次 CLI 所选 split 必须只对应一个 `(task, instrument)` 评估器对；混合单音/和弦或混合乐器会明确失败，防止算法标识与混淆矩阵空间含糊。默认注册表支持 `single_note+piano`、`chord+piano` 和 `chord+guitar`；和弦评估器复用产品 `ChordRecognizer`，不复制一套离线分类逻辑。
 
 ## 可复现命令
 
@@ -48,13 +48,13 @@ python scripts/evaluate_manifest.py --manifest ..\experiments\generated\syntheti
 
 ## 音频准备
 
-`soundfile` 读取 WAV/FLAC 为二维 `float32`，所有声道以 `float64` 算术平均确定性下混。clip 边界按源采样率舍入到最近采样点。采样率不同时，以约分后的整数比例调用 `scipy.signal.resample_poly` 确定性多相 FIR 重采样。产品 `PianoRecognizer` 接收最终连续、单声道 `float32`；评估层不复制 YIN 或音名映射。
+`soundfile` 读取 WAV/FLAC 为二维 `float32`，所有声道以 `float64` 算术平均确定性下混。clip 边界按源采样率舍入到最近采样点。采样率不同时，以约分后的整数比例调用 `scipy.signal.resample_poly` 确定性多相 FIR 重采样。产品 `PianoRecognizer` 或 `ChordRecognizer` 接收最终连续、单声道 `float32`；评估层不复制 YIN、音名映射、STFT/色度或模板分类逻辑。
 
 ## 指标与空分母
 
 每个指标只在同一 `source_kind` 内计算，绝不把 synthetic 与 public/real 合并。若所选行只有一种来源，`summary.json` 顶层指标同时指向该来源并由 `aggregate_metrics_source_kind` 标明；若有多种来源，顶层指标为 `null` 并写明抑制原因，实际数字只在 `metrics_by_source_kind` 中出现。`metrics_by_split` 和 `metrics_by_register` 继续在各组内嵌套 `source_kind`。钢琴音区是 low MIDI `21–47`、middle `48–83`、high MIDI `84–108`。
 
-- `note_accuracy = correct / all`。
+- `note_accuracy = correct / all`。这是 v1 共享输出形状保留的历史字段名；在 chord-only 运行中它表示和弦分类准确率，不表示单音准确率。
 - `recognition_coverage = recognized / all`。
 - `recognized_only_accuracy = correct / recognized`。
 - `mean_absolute_cents_error` 只取分类正确样本的绝对音分误差均值。
@@ -73,7 +73,13 @@ results/<run-name>/
 └── confusion_matrix.csv  # source_kind + 期望标签行，规范标签列 + <reject>
 ```
 
-混淆矩阵为避免丢失“预测成清单中未出现的另一钢琴键”，钢琴列使用产品完整 A0–C8 标签空间；无法识别、处理错误或标签空间外输出进入 `<reject>`。
+混淆矩阵为避免丢失“预测成清单中未出现的另一个类别”，钢琴单音列使用产品完整 A0–C8 标签空间，和弦列使用完整 24 类规范标签空间；无法识别、处理错误或标签空间外输出进入 `<reject>`。
+
+## Stage 2 和弦评估边界
+
+和弦评估器标识为 `chord-major-minor-stft-template-v1`。它按产品路径执行原始 RMS 静音门限、采样率感知窗口、Hann STFT 功率谱、12 维色度中值、24 类模板余弦排序和拒识。当前参数是工程基线，不是用独立公开开发集完成的最优参数；固定 A440 `tuning=0.0` 是为了让基线可重复，调音偏移补偿需要在 Stage 4 用隔离数据比较。
+
+仓库内合成三和弦只用于标签旋转、转位、协议和工具链 smoke。Stage 4 必须用与参数调优隔离的公开/真实测试集生成 24 类混淆矩阵、Macro-F1、大/小三和弦分项准确率和失败案例，才能判断是否达到 `0.75` 的最低 Macro-F1 门槛。
 
 ## 公共数据、真实数据与隐私
 

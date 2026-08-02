@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from app.evaluation.chord import ChordEvaluator
 from app.evaluation.piano import PianoEvaluator
 from app.evaluation.protocol import Evaluator
 
@@ -20,7 +21,13 @@ class EvaluatorRegistry:
         self._factories: dict[tuple[str, str], EvaluatorFactory] = {
             ("single_note", "piano"): lambda sample_rate: PianoEvaluator(
                 sample_rate=sample_rate
-            )
+            ),
+            ("chord", "piano"): lambda sample_rate: ChordEvaluator(
+                sample_rate=sample_rate
+            ),
+            ("chord", "guitar"): lambda sample_rate: ChordEvaluator(
+                sample_rate=sample_rate
+            ),
         }
 
     def register(

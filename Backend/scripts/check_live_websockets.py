@@ -53,6 +53,18 @@ class ProbeExpectation:
     minimum_analysis_seconds: float = 0.0
 
 
+@dataclass(frozen=True)
+class ChordProbeExpectation:
+    """Expected raw-window fields for one synthetic triad probe."""
+
+    name: str
+    label: str
+    root: str
+    quality: str
+    frequencies: tuple[float, float, float]
+    minimum_analysis_seconds: float = 0.256
+
+
 def synthesize_tone(
     frequency: float,
     *,
@@ -72,6 +84,31 @@ def synthesize_tone(
 
     # A short fade avoids a synthetic discontinuity at connection start while
     # preserving enough steady signal for the 4096-sample analysis window.
+    fade_count = min(int(sample_rate * 0.01), sample_count // 2)
+    if fade_count:
+        audio[:fade_count] *= np.linspace(0.0, 1.0, fade_count, dtype=np.float64)
+    return np.ascontiguousarray(audio, dtype="<f4")
+
+
+def synthesize_chord(
+    frequencies: tuple[float, float, float],
+    *,
+    sample_rate: int = DEFAULT_SAMPLE_RATE,
+    frame_size: int = BROWSER_FRAME_SIZE,
+    frame_count: int = DEFAULT_FRAME_COUNT,
+) -> np.ndarray:
+    """Create an equal-amplitude triad in the browser's binary PCM format."""
+    if len(frequencies) != 3 or any(frequency <= 0 for frequency in frequencies):
+        raise ValueError("frequencies must contain three positive values")
+    if sample_rate <= 0 or frame_size <= 0 or frame_count <= 0:
+        raise ValueError("sample_rate, frame_size, and frame_count must be positive")
+    sample_count = frame_size * frame_count
+    time = np.arange(sample_count, dtype=np.float64) / sample_rate
+    audio = sum(
+        np.sin(2 * np.pi * frequency * time) for frequency in frequencies
+    )
+    peak = float(np.max(np.abs(audio)))
+    audio *= 0.65 / peak
     fade_count = min(int(sample_rate * 0.01), sample_count // 2)
     if fade_count:
         audio[:fade_count] *= np.linspace(0.0, 1.0, fade_count, dtype=np.float64)
@@ -170,6 +207,97 @@ def validate_stable_response(
         raise LiveSmokeError(
             f"{expectation.name}: expected string_index {expectation.string_index}, "
             f"got {string_index}"
+        )
+
+
+def validate_chord_response(
+    payload: dict[str, object],
+    expectation: ChordProbeExpectation,
+) -> None:
+    """Validate one Stage 2 raw chord candidate without claiming stability."""
+    if payload.get("recognized") is not True or payload.get("silence") is not False:
+        raise LiveSmokeError(
+            f"{expectation.name}: expected recognized=true and silence=false"
+        )
+    for field, expected in (
+        ("label", expectation.label),
+        ("root", expectation.root),
+        ("quality", expectation.quality),
+    ):
+        actual = _require_string(payload, field, expectation.name)
+        if actual != expected:
+            raise LiveSmokeError(
+                f"{expectation.name}: expected {field}={expected!r}, got {actual!r}"
+            )
+    if payload.get("rejection_reason") != "":
+        raise LiveSmokeError(
+            f"{expectation.name}: recognized result must have empty rejection_reason"
+        )
+    if "signal_state" in payload or "stable" in payload:
+        raise LiveSmokeError(
+            f"{expectation.name}: Stage 2 raw response must not claim stability"
+        )
+
+    thresholds = {
+        "confidence": 0.50,
+        "similarity": 0.65,
+        "margin": 0.02,
+        "chord_tone_ratio": 0.39,
+    }
+    for field, minimum in thresholds.items():
+        number = _require_finite_number(payload, field, expectation.name)
+        if not minimum <= number <= 1.0:
+            raise LiveSmokeError(
+                f"{expectation.name}: {field} must be in [{minimum}, 1], got {number}"
+            )
+
+    candidates = payload.get("candidates")
+    if type(candidates) is not list or len(candidates) != 3:
+        raise LiveSmokeError(
+            f"{expectation.name}: candidates must be a three-item JSON array"
+        )
+    previous_similarity = math.inf
+    for position, candidate in enumerate(candidates):
+        if not isinstance(candidate, dict):
+            raise LiveSmokeError(
+                f"{expectation.name}: candidate {position} must be a JSON object"
+            )
+        similarity = _require_finite_number(
+            candidate,
+            "similarity",
+            expectation.name,
+        )
+        _require_finite_number(
+            candidate,
+            "chord_tone_ratio",
+            expectation.name,
+        )
+        _require_string(candidate, "label", expectation.name)
+        _require_string(candidate, "root", expectation.name)
+        _require_string(candidate, "quality", expectation.name)
+        if similarity > previous_similarity:
+            raise LiveSmokeError(
+                f"{expectation.name}: candidates are not sorted by similarity"
+            )
+        previous_similarity = similarity
+    if candidates[0].get("label") != expectation.label:
+        raise LiveSmokeError(
+            f"{expectation.name}: first candidate must be {expectation.label}"
+        )
+
+    window_size = _require_int(payload, "analysis_window_size", expectation.name)
+    if window_size <= 0:
+        raise LiveSmokeError(
+            f"{expectation.name}: analysis_window_size must be positive"
+        )
+    analysis_time = _require_finite_number(
+        payload,
+        "analysis_time_ms",
+        expectation.name,
+    )
+    if analysis_time < 0:
+        raise LiveSmokeError(
+            f"{expectation.name}: analysis_time_ms must be non-negative"
         )
 
 
@@ -316,6 +444,51 @@ async def probe_websocket(
     )
 
 
+async def probe_chord_websocket(
+    host: str,
+    port: int,
+    expectation: ChordProbeExpectation,
+    *,
+    sample_rate: int,
+    timeout: float,
+) -> dict[str, object]:
+    """Send one triad until the running raw-window chord endpoint responds."""
+    warmup_samples = max(
+        ANALYSIS_WINDOW_SIZE,
+        math.ceil(expectation.minimum_analysis_seconds * sample_rate),
+    )
+    required_frames = math.ceil(warmup_samples / BROWSER_FRAME_SIZE)
+    audio = synthesize_chord(
+        expectation.frequencies,
+        sample_rate=sample_rate,
+        frame_count=max(DEFAULT_FRAME_COUNT, required_frames),
+    )
+    url = f"ws://{host}:{port}/ws/chord?{urlencode({'sample_rate': sample_rate})}"
+    async with connect(url, open_timeout=timeout, close_timeout=timeout) as socket:
+        for start in range(0, audio.size, BROWSER_FRAME_SIZE):
+            frame = audio[start : start + BROWSER_FRAME_SIZE]
+            await socket.send(frame.tobytes(order="C"))
+            if start + frame.size < warmup_samples:
+                continue
+            raw = await asyncio.wait_for(socket.recv(), timeout=timeout)
+            if not isinstance(raw, str):
+                raise LiveSmokeError(
+                    f"{expectation.name}: expected JSON text response"
+                )
+            payload = json.loads(raw)
+            if not isinstance(payload, dict):
+                raise LiveSmokeError(
+                    f"{expectation.name}: expected a JSON object, got {payload!r}"
+                )
+            if "error" in payload:
+                raise LiveSmokeError(
+                    f"{expectation.name}: server error: {payload['error']}"
+                )
+            validate_chord_response(payload, expectation)
+            return payload
+    raise LiveSmokeError(f"{expectation.name}: endpoint returned no analysis")
+
+
 async def run_live_smoke(
     host: str,
     port: int,
@@ -323,7 +496,7 @@ async def run_live_smoke(
     sample_rate: int,
     timeout: float,
 ) -> list[dict[str, object]]:
-    """Run deterministic guitar and piano product-path probes in a fixed order."""
+    """Run deterministic guitar, piano, and chord probes in a fixed order."""
     drop_d = ("E4", "B3", "G3", "D3", "A2", "D2")
     probes = (
         ProbeExpectation(
@@ -379,6 +552,23 @@ async def run_live_smoke(
             timeout=timeout,
         )
         results.append({"probe": expectation.name, "response": payload})
+    chord_expectation = ChordProbeExpectation(
+        name="chord-c-major",
+        label="C_major",
+        root="C",
+        quality="major",
+        frequencies=(261.625565, 329.627557, 391.995436),
+    )
+    chord_payload = await probe_chord_websocket(
+        host,
+        port,
+        chord_expectation,
+        sample_rate=sample_rate,
+        timeout=timeout,
+    )
+    results.append(
+        {"probe": chord_expectation.name, "response": chord_payload}
+    )
     return results
 
 

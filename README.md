@@ -2,7 +2,7 @@
 
 ## 基于公开时序音频特征的智能乐器（吉他/钢琴）调音与和弦练习辅助系统
 
-SmartTuner 是一个面向吉他与钢琴学习者的网页端音频分析系统。当前代码已提供吉他实时调音和钢琴单音识别；和弦识别、和弦练习与量化评估仍属于后续目标。
+SmartTuner 是一个面向吉他与钢琴学习者的网页端音频分析系统。当前代码已提供吉他实时调音、钢琴单音识别，以及 24 类大/小三和弦的逐窗识别基线与评估适配；和弦时间稳定化、实时页面、练习闭环和公开/真实数据量化仍属于后续目标。
 
 第一次阅读代码时，先看 [SmartTuner 从零实现导读](docs/IMPLEMENTATION_GUIDE.md)；阶段范围与验收条件见 [PROJECT_PLAN.md](PROJECT_PLAN.md)。
 
@@ -26,6 +26,8 @@ SmartTuner 是一个面向吉他与钢琴学习者的网页端音频分析系统
 - 钢琴 MIDI `21-108`（`A0-C8`）单音识别、REST/WebSocket 接口、按 MIDI 音符稳定化和 88 键可视化；前端仅用稳定结果更新琴键高亮。YIN 与 WebSocket 共用采样率感知窗口：钢琴覆盖约七个 A0 周期，吉他覆盖约四个检测下限周期，避免 48 kHz 仍误用 2048 点。后端固定夹具覆盖常见采样率下的 A0/A4/C8、120 ms 衰减短音和强二/三次泛音单音。
 - Vitest/jsdom 前端交互测试，覆盖麦克风启动/失败/停止、吉他与钢琴页面启动/停止/卸载、静音防抖、稳定/不稳定结果、错误/意外断开清理、重复连接守卫、旧会话隔离、断线重连中的活动会话守卫和用户停止后的待执行重连取消。
 - 单次读取并严格版本化的统一评估清单、切分泄漏检查、确定性音频准备、同构任务评估器注册、钢琴产品识别器适配、隔离来源指标、支持回滚的结果发布和三类机器可读结果。
+- 24 类规范大/小三和弦标签、采样率感知分析窗、STFT 功率谱、12 维色度、等权三和弦模板、余弦相似度候选排序和显式拒识；同一 `ChordRecognizer` 被 REST、WebSocket 与钢琴/吉他和弦评估器复用。
+- `POST /api/chord/analyze` 和 `WS /ws/chord`。两者返回根音、性质、完整标签、置信启发值、相似度、候选分差、和弦音能量占比、前三候选与拒识原因；WebSocket 当前只输出原始窗口候选，不声称 `stable`。
 
 ### 尚未完成或尚未验证
 
@@ -33,7 +35,7 @@ SmartTuner 是一个面向吉他与钢琴学习者的网页端音频分析系统
   U01 也明确将基础实机识别子项人工确认为通过。但 27 次规定单音、20 次启停和
   完整环境元数据没有执行，不能据此生成准确率、音分或延迟结论。
 - 公开或真实钢琴样本量化结果；当前只有明确标注的合成链路 smoke fixture。
-- 24 类大/小三和弦识别、时序稳定、REST/WebSocket 和实时界面。
+- 和弦时间稳定化、实时前端页面和真实麦克风/乐器验收；阶段 2 只有逐窗后端基线与合成链路证据。
 - 和弦练习任务、评分与历史记录。
 - 从零依赖安装、Chrome/Edge 跨浏览器验收、最终论文/答辩/演示材料。
 - `experiments/README.md` 已记录统一评估契约；生成音频与结果目录不跟踪，仓库仍没有公开/真实数据集。
@@ -83,14 +85,31 @@ SmartTuner 是一个面向吉他与钢琴学习者的网页端音频分析系统
 
 **Stage 1 阶段推进状态：通过（含已记录的用户验收例外）。** 前端关键交互测试与统一评估框架已实现；2026-08-01 的[B5 实时链路观察](docs/acceptance/evidence/2026-08-01-piano-b5-live-observation.md)证明一次外放音源经浏览器麦克风输入后，页面展示 B5、MIDI 83、1005.3 Hz、+30.4 cents 并高亮对应琴键，U01 随后明确要求将本轮基础实机识别直接视为通过并进入下一步。预检发现的 48 kHz A0→A#0 已由采样率感知窗口修复，自动测试覆盖 16/44.1/48/96 kHz 的 A0/A4/C8，16/48/96 kHz 运行中网络 smoke 均通过；它们仍属于合成证据。[完整钢琴验收表](docs/acceptance/PIANO_REAL_INSTRUMENT_ACCEPTANCE.md)继续保留 `IN PROGRESS`，因为该用户决定不会生成缺失的 27 音、20 次启停、音分、延迟或环境数据；这些量化债务转入 Stage 4/6 和最终论文验收，不能据此宣称对应指标达标。
 
+## Stage 2 和弦逐窗基线快照（2026-08-02）
+
+| 检查项 | 命令/范围 | 结果 |
+| --- | --- | --- |
+| 后端完整回归 | `$env:PYTHONPATH='.'; python -m pytest -q` | `497 passed, 4 warnings` |
+| 和弦算法与 API 聚焦测试 | `python -m pytest -q tests/test_chord.py tests/test_chord_api.py` | `42 passed, 4 warnings`；覆盖 24 类、转位、拒识、采样率、REST、文本/非法/非有限 WS、断开与 1024 样本 hop |
+| Stage 2 核心行覆盖率 | Python 标准库 `trace --count --missing --summary`，聚焦上述 42 项 | `app.chord.*` 各文件 `84%–97%`；和弦 REST `94%`，和弦 WS `89%`。当前环境没有 `pytest-cov/coverage.py`，因此该口径不与 V8 覆盖率混用 |
+| 前端完整测试与覆盖率 | `npm test`；`npm run test:coverage` | `6 passed` 文件、`47 passed` 测试；Statements/Lines `90.33%`、Branches `86.17%`、Functions `83.33%` |
+| 前端类型检查与生产构建 | `npm run build` | 通过；JavaScript chunk `1,057.02 kB`（gzip `350.19 kB`），仍有 Vite `>500 kB` 警告 |
+| 真实 Uvicorn/WebSocket 合成网络 smoke | 临时端口 `18004`，分别使用 16/48/96 kHz | 三次退出码均为 `0`；健康检查、吉他 Standard/Drop D、钢琴 A0/A4 和 C major 共五条探针通过；进程已关闭且端口已释放 |
+| 只读代码审查 | 核心算法/API/评估/测试与修复后复核 | 无 Critical/Important/Minor 遗留；审查指出的默认置信门限死分支、DC-only、文本/NaN WS、消息 hop 与舍入边界均以测试修复 |
+
+运行中 C major 探针在 16/48/96 kHz 分别返回 `C_major`，分析窗口为 4096/12288/24576，单次响应中的 `analysis_time_ms` 分别为 25.43/4.38/10.06 ms。16 kHz 首次值包含库预热，三点都不是统计 P95，也不包含浏览器、麦克风、稳定投票和 UI；不得据此声称满足 500 ms 端到端稳定显示门槛。
+
+**Stage 2 状态：通过。** 24 类大/小三和弦逐窗算法、显式 no-chord、REST、原始窗口 WebSocket、评估适配、测试和实现文档已完成当前阶段门槛。合成夹具和 C major 网络探针不能替代独立公开/真实测试集的 Macro-F1、真实吉他/钢琴和弦、转位/延音或浏览器麦克风验收；时间稳定化与实时前端页面属于 Stage 3。
+
 ## 项目结构
 
 ```text
 SmartTuner/
 ├── Backend/
 │   ├── app/
-│   │   ├── api/           # 吉他/钢琴 REST 与 WebSocket 接口
+│   │   ├── api/           # 吉他、钢琴与和弦 REST/WebSocket 接口
 │   │   ├── audio/         # 音频采集辅助与预处理
+│   │   ├── chord/         # STFT 色度、24 类模板、拒识与逐窗识别
 │   │   ├── evaluation/    # 清单、音频准备、指标、评估器注册与结果编排
 │   │   ├── music/         # 频率、MIDI、音名转换
 │   │   ├── piano/         # 钢琴单音识别
@@ -121,7 +140,7 @@ SmartTuner/
 ## 技术栈
 
 - 后端：Python（仓库推荐 3.11）、FastAPI、Uvicorn、NumPy、SciPy、librosa、sounddevice。
-- 音频算法：YIN 音高检测、短时音频处理、频率—MIDI—音名映射、音分误差计算。
+- 音频算法：YIN 单音检测、STFT 功率谱、12 维色度、三和弦模板余弦排序、短时音频处理、频率—MIDI—音名映射和音分误差计算。
 - 前端：Vue 3、TypeScript、Vite、Pinia、Element Plus。
 - 通信：WebSocket 传输单声道 `float32 little-endian` PCM 音频流。
 
@@ -163,6 +182,8 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 - 健康检查：`http://localhost:8000/api/tuning/health`
 - 吉他实时调音：`ws://localhost:8000/ws/tuner`
 - 钢琴实时单音：`ws://localhost:8000/ws/piano`
+- 和弦单次分析：`http://localhost:8000/api/chord/analyze`
+- 和弦逐窗候选：`ws://localhost:8000/ws/chord`
 
 ### 启动前端
 
@@ -228,7 +249,20 @@ npm run dev
 - 客户端发送单声道 `float32 little-endian` PCM 二进制数据。
 - 服务端返回的 `signal_state` 为 `stable`、`unstable` 或 `silence`；仅稳定结果用于更新琴键高亮。
 
-当前没有和弦识别或练习 API。
+### 基础和弦识别
+
+`POST /api/chord/analyze`
+
+- 请求体包含 `audio`（单声道 PCM float 列表）和 `sample_rate`（`8000-192000`）。
+- 音频不足、静音、去直流后无频谱能量、低相似度、低和弦音占比、候选歧义或低置信启发值会返回 HTTP `200` 的显式 no-chord 结果，并通过 `rejection_reason` 解释原因；格式和采样率错误返回 `422`。
+- `confidence` 是由最佳模板相似度与前两名分差构成的可解释启发值，不是经过校准的概率。
+
+`WS /ws/chord?sample_rate=16000`
+
+- 客户端发送单声道 `float32 little-endian` PCM 二进制数据；后端会在消息内部按 1024 样本边界分块，因此 2048 或更大的合法消息不会丢失已跨过的分析 hop。
+- 响应与 REST 共用序列化结构，但当前只代表一个原始窗口，不包含 `stable` 或 `signal_state`。时间投票、滞回和页面展示属于 Stage 3。
+
+当前没有和弦练习 API。
 
 ## 测试与构建
 
@@ -263,4 +297,4 @@ npm test
 npm run test:coverage
 ```
 
-后续工作按 [PROJECT_PLAN.md](PROJECT_PLAN.md) 的 Stage 1 至 Stage 7 顺序推进。
+后续工作按 [PROJECT_PLAN.md](PROJECT_PLAN.md) 的 Stage 3 至 Stage 7 顺序推进。

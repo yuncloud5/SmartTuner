@@ -14,6 +14,9 @@ import numpy as np
 import pytest
 import soundfile as sf
 
+from app.chord.classifier import ChordTemplateClassifier
+from app.chord.models import ChordResult, rejected_chord_result
+from app.evaluation.chord import ChordEvaluator
 from app.evaluation import runner as runner_module
 from app.evaluation.audio import load_audio
 from app.evaluation.errors import AudioLoadError, RecoverablePredictionError
@@ -36,6 +39,17 @@ def _write_wav(path: Path, *, sample_rate: int = 8000) -> None:
     audio = (0.25 * np.sin(2 * np.pi * 440.0 * samples / sample_rate)).astype(
         np.float32
     )
+    sf.write(path, audio, sample_rate, subtype="FLOAT")
+
+
+def _write_chord_wav(path: Path, *, sample_rate: int = 16000) -> None:
+    sample_count = 4096
+    time = np.arange(sample_count, dtype=np.float64) / sample_rate
+    frequencies = (261.625565, 329.627557, 391.995436)
+    audio = sum(
+        np.sin(2 * np.pi * frequency * time) for frequency in frequencies
+    )
+    audio = (0.8 * audio / np.max(np.abs(audio))).astype(np.float32)
     sf.write(path, audio, sample_rate, subtype="FLOAT")
 
 
@@ -100,6 +114,7 @@ def test_manifest_validation_accepts_v1_and_rejects_duplicate_and_split_leak(
     [
         ({"audio_path": "missing.wav"}, "does not exist"),
         ({"label": "C9"}, "piano label"),
+        ({"task": "chord", "label": "Cm"}, "chord label"),
         ({"offset_seconds": "-0.1"}, "offset_seconds"),
         ({"duration_seconds": "0"}, "duration_seconds"),
         ({"source_kind": "public"}, "source_url"),
@@ -364,8 +379,74 @@ def test_piano_evaluator_reports_correct_wrong_reject_and_error(
 
 
 def test_registry_has_clear_unsupported_task_error() -> None:
-    with pytest.raises(UnsupportedEvaluatorError, match="chord/guitar"):
-        EvaluatorRegistry().create("chord", "guitar", sample_rate=16000)
+    with pytest.raises(UnsupportedEvaluatorError, match="single_note/guitar"):
+        EvaluatorRegistry().create("single_note", "guitar", sample_rate=16000)
+
+
+class _ProductChordRecognizer:
+    def __init__(self, result: ChordResult) -> None:
+        self.result = result
+
+    def process(self, audio: np.ndarray) -> ChordResult:
+        return self.result
+
+
+def test_chord_evaluator_adapts_product_result_and_rejection() -> None:
+    recognized = ChordTemplateClassifier().classify(
+        np.array([1, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0], dtype=np.float64)
+    )
+    prediction = ChordEvaluator(
+        recognizer=_ProductChordRecognizer(recognized)
+    ).predict("C_major", np.ones(4096, dtype=np.float32))
+    rejected = ChordEvaluator(
+        recognizer=_ProductChordRecognizer(rejected_chord_result("ambiguous"))
+    ).predict("C_major", np.ones(4096, dtype=np.float32))
+
+    assert prediction.predicted_label == "C_major"
+    assert prediction.expected_midi is None
+    assert prediction.predicted_midi is None
+    assert prediction.recognized is True
+    assert prediction.correct is True
+    assert prediction.cents_error is None
+    assert rejected.predicted_label == ""
+    assert rejected.recognized is False
+    assert rejected.error_reason == "ambiguous"
+
+
+@pytest.mark.parametrize("instrument", ["piano", "guitar"])
+def test_default_registry_runs_product_chord_evaluator(
+    tmp_path: Path,
+    instrument: str,
+) -> None:
+    _write_chord_wav(tmp_path / "c-major.wav")
+    manifest = tmp_path / "manifest.csv"
+    _write_manifest(
+        manifest,
+        [
+            _row(
+                task="chord",
+                instrument=instrument,
+                label="C_major",
+                audio_path="c-major.wav",
+                sample_id=f"{instrument}-c-major",
+                group_id=f"{instrument}-c-major",
+            )
+        ],
+    )
+
+    summary = evaluate_manifest(
+        manifest,
+        "test",
+        tmp_path / "results",
+    )
+
+    assert summary["algorithm_identifier"] == "chord-major-minor-stft-template-v1"
+    assert summary["evaluated_labels"] == ["C_major"]
+    metrics = summary["metrics_by_source_kind"]["synthetic"]
+    # The v1 shared schema keeps the historical task-neutral numerator under
+    # ``note_accuracy``; Stage 2 deliberately does not mutate result shape.
+    assert metrics["note_accuracy"] == 1.0
+    assert metrics["macro_f1"] == 1.0
 
 
 class _ChordEvaluator:

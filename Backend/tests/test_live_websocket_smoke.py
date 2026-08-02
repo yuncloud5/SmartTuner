@@ -10,11 +10,14 @@ import pytest
 from scripts import check_live_websockets
 from scripts.check_live_websockets import (
     BROWSER_FRAME_SIZE,
+    ChordProbeExpectation,
     DEFAULT_FRAME_COUNT,
     LiveSmokeError,
     ProbeExpectation,
     minimum_analysis_samples,
+    synthesize_chord,
     synthesize_tone,
+    validate_chord_response,
     validate_health_response,
     validate_stable_response,
 )
@@ -51,6 +54,56 @@ def _valid_tuning_payload() -> dict[str, object]:
     }
 
 
+def _chord_expectation() -> ChordProbeExpectation:
+    return ChordProbeExpectation(
+        name="chord-c-major",
+        label="C_major",
+        root="C",
+        quality="major",
+        frequencies=(261.625565, 329.627557, 391.995436),
+    )
+
+
+def _valid_chord_payload() -> dict[str, object]:
+    return {
+        "recognized": True,
+        "silence": False,
+        "label": "C_major",
+        "root": "C",
+        "quality": "major",
+        "confidence": 0.72,
+        "similarity": 0.82,
+        "margin": 0.08,
+        "chord_tone_ratio": 0.55,
+        "candidates": [
+            {
+                "label": "C_major",
+                "root": "C",
+                "quality": "major",
+                "similarity": 0.82,
+                "chord_tone_ratio": 0.55,
+            },
+            {
+                "label": "E_minor",
+                "root": "E",
+                "quality": "minor",
+                "similarity": 0.66,
+                "chord_tone_ratio": 0.44,
+            },
+            {
+                "label": "A_minor",
+                "root": "A",
+                "quality": "minor",
+                "similarity": 0.58,
+                "chord_tone_ratio": 0.40,
+            },
+        ],
+        "rejection_reason": "",
+        "analysis_window_size": 4096,
+        "analysis_time_ms": 2.5,
+    }
+
+
 def test_synthesize_tone_matches_browser_frame_shape_and_float32_protocol() -> None:
     audio = synthesize_tone(440.0)
 
@@ -66,6 +119,45 @@ def test_synthesize_tone_rejects_non_positive_parameters() -> None:
         synthesize_tone(0)
     with pytest.raises(ValueError, match="sample_rate"):
         synthesize_tone(440.0, sample_rate=0)
+
+
+def test_synthesize_chord_matches_browser_protocol() -> None:
+    audio = synthesize_chord(_chord_expectation().frequencies)
+
+    assert audio.shape == (BROWSER_FRAME_SIZE * DEFAULT_FRAME_COUNT,)
+    assert audio.dtype == np.dtype("<f4")
+    assert audio.flags.c_contiguous
+    assert float(np.max(np.abs(audio))) <= 0.65
+
+
+def test_validate_chord_response_accepts_ranked_raw_candidate() -> None:
+    validate_chord_response(_valid_chord_payload(), _chord_expectation())
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("recognized", False),
+        ("silence", True),
+        ("label", "C_minor"),
+        ("root", "D"),
+        ("quality", "minor"),
+        ("confidence", "0.72"),
+        ("candidates", []),
+        ("rejection_reason", "ambiguous"),
+        ("analysis_window_size", 4096.0),
+        ("analysis_time_ms", -1.0),
+    ],
+)
+def test_validate_chord_response_rejects_contract_mismatch(
+    field: str,
+    value: object,
+) -> None:
+    payload = _valid_chord_payload()
+    payload[field] = value
+
+    with pytest.raises(LiveSmokeError, match="chord-c-major"):
+        validate_chord_response(payload, _chord_expectation())
 
 
 @pytest.mark.parametrize(
