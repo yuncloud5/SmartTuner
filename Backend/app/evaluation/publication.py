@@ -70,10 +70,14 @@ def staged_output_directory(
     """Build in a sibling directory, then replace the complete artifact set."""
     target = _validated_output(output, workspace_root)
     ownership = _expected_ownership(generator)
+    target_existed = target.exists()
     if target.exists() and not overwrite:
         raise FileExistsError(f"output exists: {target}; pass --overwrite")
+    target_identity: tuple[int, int] | None = None
     if target.exists():
         _require_owned_target(target, ownership)
+        stat = target.stat()
+        target_identity = (stat.st_dev, stat.st_ino)
     target.parent.mkdir(parents=True, exist_ok=True)
     token = uuid.uuid4().hex
     staging = target.with_name(f".{target.name}.staging-{token}")
@@ -89,8 +93,23 @@ def staged_output_directory(
             json.dumps(ownership, sort_keys=True) + "\n",
             encoding="utf-8",
         )
-        if target.exists():
+        if target_existed:
             os.replace(target, backup)
+            try:
+                stat = backup.stat()
+                if (stat.st_dev, stat.st_ino) != target_identity:
+                    raise PermissionError(
+                        "artifact directory changed identity during generation"
+                    )
+                _require_owned_target(backup, ownership)
+            except BaseException:
+                if not target.exists():
+                    os.replace(backup, target)
+                raise
+        elif target.exists():
+            raise FileExistsError(
+                f"output was created during artifact generation: {target}"
+            )
         try:
             os.replace(staging, target)
             published = True

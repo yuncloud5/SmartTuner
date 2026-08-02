@@ -1066,6 +1066,59 @@ def test_required_stage4_environment_fails_before_writing_results(
     assert not output.exists()
 
 
+def test_required_stage4_environment_rejects_non_cpython(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        environment_module.platform,
+        "python_implementation",
+        lambda: "PyPy",
+    )
+
+    with pytest.raises(RuntimeError, match="expected CPython, got PyPy"):
+        environment_module.require_stage4_environment()
+
+
+def test_raw_result_validator_compares_environment_to_repository_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manifest, output = _evaluation_fixture(tmp_path)
+    monkeypatch.setattr(
+        "app.evaluation.piano.PianoRecognizer",
+        lambda sample_rate: _Recognizer(_note(69)),
+    )
+    evaluate_manifest(manifest, "test", output)
+    summary_path = output / "summary.json"
+    original = json.loads(summary_path.read_text(encoding="utf-8"))
+
+    cases: list[tuple[str, str, object]] = [
+        ("lock_sha256", "lock SHA differs", "0" * 64),
+        ("python_implementation", "Python implementation differs", "PyPy"),
+        ("python_version", "Python version differs", "3.12.2"),
+        ("system", "system differs", "Linux"),
+        ("pointer_bits", "pointer width differs", 32),
+        ("package_count", "package count differs", 1),
+    ]
+    for field, message, replacement in cases:
+        changed = json.loads(json.dumps(original))
+        changed["environment"][field] = replacement
+        summary_path.write_text(json.dumps(changed), encoding="utf-8")
+        with pytest.raises(ValueError, match=message):
+            load_validated_result(output)
+
+    changed = json.loads(json.dumps(original))
+    changed["environment"]["installed_packages"]["librosa"] = "0.0-forged"
+    summary_path.write_text(json.dumps(changed), encoding="utf-8")
+    with pytest.raises(ValueError, match="installed packages differ"):
+        load_validated_result(output)
+
+    changed = json.loads(json.dumps(original))
+    changed["environment"]["installed_packages"].pop("librosa")
+    summary_path.write_text(json.dumps(changed), encoding="utf-8")
+    with pytest.raises(ValueError, match="installed packages differ"):
+        load_validated_result(output)
+
+
 def test_runner_rejects_root_like_output_targets(tmp_path: Path) -> None:
     _write_wav(tmp_path / "a4.wav", sample_rate=16000)
     manifest = tmp_path / "manifest.csv"

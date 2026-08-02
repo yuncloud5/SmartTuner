@@ -86,7 +86,7 @@ results/<run-name>/
 
 三个数据源的许可、版本、样本数、清单 SHA、完整参数、命令、raw、图表、结果和局限性集中记录在 [Stage 4 实验报告](../docs/experiments/stage4/STAGE4_REPORT.md)。下面只说明脚本职责与最短复现顺序。
 
-先用 CPython `3.12.3` 创建独立环境，安装 `Backend/requirements-stage4-lock.txt`，再运行 `verify_stage4_environment.py`；Stage 4 的选择、评估和实验入口还会 fail-closed 复查，summary 记录锁文件 SHA、实际 34 包版本、匹配状态、平台与 CPU。下面输出统一放到 Git 忽略且 fresh checkout 不存在的 `experiments/reproduced/stage4/`，避免直接覆盖已跟踪论文证据。
+先在 64 位 Windows 用 CPython `3.12.3` 创建独立环境，安装 `Backend/requirements-stage4-lock.txt`，再运行 `verify_stage4_environment.py`；Stage 4 的选择、评估和实验入口还会 fail-closed 复查实现、版本、系统、位数和 34 个精确包，summary 记录锁文件 SHA、实际包版本、匹配状态、平台与 CPU。下面输出统一放到 Git 忽略且 fresh checkout 不存在的 `experiments/reproduced/stage4/`，避免直接覆盖已跟踪论文证据。
 
 ### GuitarSet
 
@@ -123,7 +123,7 @@ python Backend/scripts/evaluate_manifest.py --manifest experiments/datasets/iowa
 
 ### 汇总与覆盖
 
-`summarize_stage4_results.py` 和 `summarize_stage4_piano.py` 只读取现有 raw，复制已知结果文件并生成逐类/分组 CSV、失败表和 PNG，不重新调用分类器。发布前会先校验 predictions/confusion 的内容 SHA，再从 predictions 重算 aggregate/大小调指标与混淆矩阵，并检查 split、source、manifest/音频身份字段和实际环境锁状态；任一文件同长度但内容陈旧也会拒绝。输出先写 sibling staging，再整目录替换，因此中断不会留下新旧混合结果。目标目录由隐藏 ownership marker 绑定 generator/schema；`--overwrite` 只接受同一生成器拥有的目录，拒绝普通资料或源码目录。
+`summarize_stage4_results.py` 和 `summarize_stage4_piano.py` 只读取现有 raw，复制已知结果文件并生成逐类/分组 CSV、失败表和 PNG，不重新调用分类器。发布前会先校验 predictions/confusion 的内容 SHA，再从 predictions 重算 aggregate/大小调指标与混淆矩阵，并检查 split、source、manifest/音频身份字段；环境则与仓库当前 lock SHA、CPython/Windows 64 位契约及 34 个包名—版本逐项比较，不能靠 summary 自称匹配。任一文件同长度但内容陈旧也会拒绝。输出先写 sibling staging，再整目录替换，因此中断不会留下新旧混合结果。目标目录由隐藏 ownership marker 绑定 generator/schema；`--overwrite` 只接受同一生成器拥有的目录，发布前还会对原子移入 backup 的确切目录复核身份，拒绝生成期间被调包的普通资料或源码目录。
 
 ## 公共数据、真实数据与隐私
 

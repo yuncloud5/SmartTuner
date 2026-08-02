@@ -7,6 +7,8 @@
     "python_implementation": "CPython",
     "python_version": "3.12.3",
     "expected_python_version": "3.12.3",
+    "system": "Windows",
+    "pointer_bits": 64,
     "platform": "Windows-11-10.0.26200-SP0",
     "machine": "AMD64",
     "processor": "AMD64 Family 25 Model 68 Stepping 1, AuthenticAMD",

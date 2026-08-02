@@ -191,7 +191,7 @@ Stage 5 之后
 5. **已完成**：精确锁定 34 包实验环境；manifest companion 与 raw 同时绑定所选音频字节；开发 7 候选账本、raw 三文件交叉重算、下载 partial 先校验和事务目录发布均有回归。
 6. **未完成，转 Stage 6**：Chrome/Edge、浏览器麦克风、UI paint、10 分钟连续运行和真实乐器端到端时间戳。
 
-验收证据：Iowa N=33，accuracy `0.4848`、正确样本 MAE `11.30 cents`，失败；GuitarSet cross-player N=973，Macro-F1 `0.6102`，失败；Isolated N=144，Macro-F1 `0.9650`，通过最低指标；产品 STFT 首次 stable P95 在三组 hop 均 `>500 ms`，失败。所有数字可追溯到固定 manifest SHA、selected-audio SHA、环境 lock SHA、原始结果和图表；通过与失败均未外推。审查修复后的后端完整回归为 `577 passed, 6 warnings`；前端为 `67 passed`，V8 Statements/Lines `91.73%`、Branches `86.71%`、Functions `87.50%`，生产构建通过并保留大 chunk 警告。
+验收证据：Iowa N=33，accuracy `0.4848`、正确样本 MAE `11.30 cents`，失败；GuitarSet cross-player N=973，Macro-F1 `0.6102`，失败；Isolated N=144，Macro-F1 `0.9650`，通过最低指标；产品 STFT 首次 stable P95 在三组 hop 均 `>500 ms`，失败。所有数字可追溯到固定 manifest SHA、selected-audio SHA、环境 lock SHA、原始结果和图表；通过与失败均未外推。审查修复后的后端完整回归为 `580 passed, 6 warnings`；前端为 `67 passed`，V8 Statements/Lines `91.73%`、Branches `86.71%`、Functions `87.50%`，生产构建通过并保留大 chunk 警告。
 
 阶段判定：Stage 4 的目标是建立并执行可信实验，而不是保证所有算法天然达标，因此本阶段可以收口并进入 Stage 5；上述失败仍阻塞最终毕业设计“全部指标达标”的定义，不能在 Stage 7 被文案覆盖。
 

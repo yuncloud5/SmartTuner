@@ -8,6 +8,8 @@
     "python_implementation": "CPython",
     "python_version": "3.12.3",
     "expected_python_version": "3.12.3",
+    "system": "Windows",
+    "pointer_bits": 64,
     "platform": "Windows-11-10.0.26200-SP0",
     "machine": "AMD64",
     "processor": "AMD64 Family 25 Model 68 Stepping 1, AuthenticAMD",
@@ -139,7 +141,7 @@
   "recognized_only_accuracy": 0.6956521739130435,
   "mean_absolute_cents_error": 11.304375,
   "macro_f1": 0.5053763440860215,
-  "p95_processing_time_ms": 1.6059799934737384,
+  "p95_processing_time_ms": 1.6488999943248928,
   "metrics_by_source_kind": {
     "public": {
       "sample_count": 33,
@@ -151,7 +153,7 @@
       "recognized_only_accuracy": 0.6956521739130435,
       "mean_absolute_cents_error": 11.304375,
       "macro_f1": 0.5053763440860215,
-      "p95_processing_time_ms": 1.6059799934737384,
+      "p95_processing_time_ms": 1.6488999943248928,
       "evaluated_labels": [
         "A#0",
         "A#3",
@@ -199,7 +201,7 @@
         "recognized_only_accuracy": 0.6956521739130435,
         "mean_absolute_cents_error": 11.304375,
         "macro_f1": 0.5053763440860215,
-        "p95_processing_time_ms": 1.6059799934737384,
+        "p95_processing_time_ms": 1.6488999943248928,
         "evaluated_labels": [
           "A#0",
           "A#3",
@@ -248,7 +250,7 @@
         "recognized_only_accuracy": 0.5714285714285714,
         "mean_absolute_cents_error": 19.707500000000003,
         "macro_f1": 0.4,
-        "p95_processing_time_ms": 1.6061899936175905,
+        "p95_processing_time_ms": 1.5576400022837333,
         "evaluated_labels": [
           "A#6",
           "A6",
@@ -274,7 +276,7 @@
         "recognized_only_accuracy": 0.7142857142857143,
         "mean_absolute_cents_error": 9.194,
         "macro_f1": 0.5555555555555556,
-        "p95_processing_time_ms": 897.7573399955867,
+        "p95_processing_time_ms": 923.1547999952448,
         "evaluated_labels": [
           "A#0",
           "A0",
@@ -299,7 +301,7 @@
         "recognized_only_accuracy": 0.7777777777777778,
         "mean_absolute_cents_error": 8.010000000000002,
         "macro_f1": 0.5833333333333334,
-        "p95_processing_time_ms": 1.310474991623778,
+        "p95_processing_time_ms": 1.6505999941728078,
         "evaluated_labels": [
           "A#3",
           "A3",
@@ -319,7 +321,7 @@
   },
   "metrics_by_chord_quality": null,
   "artifact_sha256": {
-    "predictions.csv": "d604217ac2cc2a735ce2569dd6f8ad3639905f2129297bec54f116deeb48a3dc",
+    "predictions.csv": "1b77f9c5978813ef64a4a14a191c1cf5e77e3fa97d50c908a635ac83ca3fb2ec",
     "confusion_matrix.csv": "a821ef4fe863896f8505280d712f997cae7e9c36d18e78b87461fa3ba4cebe28"
   }
 }

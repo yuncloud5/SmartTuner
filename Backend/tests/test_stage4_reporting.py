@@ -120,6 +120,35 @@ def test_transactional_directory_refuses_unowned_or_other_generator(
             pass
 
 
+def test_transactional_directory_revalidates_target_moved_during_generation(
+    tmp_path: Path,
+) -> None:
+    target = tmp_path / "report"
+    displaced_owned = tmp_path / "displaced-owned"
+    with staged_output_directory(
+        target,
+        overwrite=False,
+        workspace_root=Path.cwd(),
+        generator="fixture-report-v1",
+    ):
+        pass
+
+    with pytest.raises(PermissionError, match="changed identity"):
+        with staged_output_directory(
+            target,
+            overwrite=True,
+            workspace_root=Path.cwd(),
+            generator="fixture-report-v1",
+        ) as staging:
+            (staging / "new.txt").write_text("new", encoding="utf-8")
+            os.replace(target, displaced_owned)
+            target.mkdir()
+            (target / "important.txt").write_text("keep", encoding="utf-8")
+
+    assert (target / "important.txt").read_text(encoding="utf-8") == "keep"
+    assert displaced_owned.is_dir()
+
+
 def test_report_can_publish_header_only_failure_table(tmp_path: Path) -> None:
     path = tmp_path / "failures.csv"
 

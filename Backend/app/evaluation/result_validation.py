@@ -10,6 +10,13 @@ import math
 from pathlib import Path
 from typing import Any
 
+from app.evaluation.environment import (
+    EXPECTED_POINTER_BITS,
+    EXPECTED_PYTHON,
+    EXPECTED_SYSTEM,
+    STAGE4_LOCK_PATH,
+    stage4_locked_packages,
+)
 from app.evaluation.metrics import classification_metrics
 
 
@@ -119,6 +126,31 @@ def _validate_confusion(
         raise ValueError("confusion matrix differs from predictions")
 
 
+def _validate_environment_identity(environment: dict[str, Any]) -> None:
+    expected_packages = stage4_locked_packages()
+    expected_lock_sha256 = hashlib.sha256(STAGE4_LOCK_PATH.read_bytes()).hexdigest()
+    if environment.get("lock_sha256") != expected_lock_sha256:
+        raise ValueError("summary environment lock SHA differs from repository lock")
+    if environment.get("python_implementation") != "CPython":
+        raise ValueError("summary Python implementation differs from Stage 4 lock")
+    if environment.get("python_version") != EXPECTED_PYTHON:
+        raise ValueError("summary Python version differs from Stage 4 lock")
+    if environment.get("expected_python_version") != EXPECTED_PYTHON:
+        raise ValueError("summary expected Python version differs from Stage 4 lock")
+    if environment.get("system") != EXPECTED_SYSTEM:
+        raise ValueError("summary system differs from Stage 4 lock")
+    if environment.get("pointer_bits") != EXPECTED_POINTER_BITS:
+        raise ValueError("summary pointer width differs from Stage 4 lock")
+    if environment.get("environment_matches_lock") is not True:
+        raise ValueError("summary environment did not match the Stage 4 lock")
+    if environment.get("package_count") != len(expected_packages):
+        raise ValueError("summary package count differs from Stage 4 lock")
+    if environment.get("installed_packages") != expected_packages:
+        raise ValueError("summary installed packages differ from Stage 4 lock")
+    if environment.get("mismatches") != []:
+        raise ValueError("summary environment mismatch list must be empty")
+
+
 def load_validated_result(
     directory: Path,
 ) -> tuple[dict[str, Any], list[dict[str, str]], list[dict[str, str]]]:
@@ -196,15 +228,9 @@ def load_validated_result(
     ):
         raise ValueError("summary audio_file_count must be positive")
     environment = summary.get("environment", {})
-    if not isinstance(environment.get("lock_sha256"), str):
-        raise ValueError("summary environment lock identity is missing")
-    if environment.get("environment_matches_lock") is not True:
-        raise ValueError("summary environment did not match the Stage 4 lock")
-    installed_packages = environment.get("installed_packages")
-    if not isinstance(installed_packages, dict) or len(
-        installed_packages
-    ) != environment.get("package_count"):
-        raise ValueError("summary installed package identity is incomplete")
+    if not isinstance(environment, dict):
+        raise ValueError("summary environment identity is missing")
+    _validate_environment_identity(environment)
 
     _validate_confusion(predictions, confusion)
     return summary, predictions, confusion
