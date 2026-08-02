@@ -17,6 +17,7 @@ import soundfile as sf
 from app.chord.classifier import ChordTemplateClassifier
 from app.chord.models import ChordResult, rejected_chord_result
 from app.evaluation.chord import ChordEvaluator
+from app.evaluation import environment as environment_module
 from app.evaluation import runner as runner_module
 from app.evaluation.audio import load_audio
 from app.evaluation.errors import AudioLoadError, RecoverablePredictionError
@@ -1037,8 +1038,32 @@ def test_raw_result_validator_rejects_stale_summary_and_confusion(
         "\n".join(",".join(row) for row in rows) + "\n",
         encoding="utf-8",
     )
-    with pytest.raises(ValueError, match="confusion matrix differs"):
+    with pytest.raises(ValueError, match="confusion_matrix.csv content hash differs"):
         load_validated_result(output)
+
+
+def test_required_stage4_environment_fails_before_writing_results(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_wav(tmp_path / "a4.wav", sample_rate=16000)
+    manifest = tmp_path / "manifest.csv"
+    _write_manifest(manifest, [_row()])
+    output = tmp_path / "results"
+    real_version = environment_module.metadata.version
+
+    def mismatched_version(name: str) -> str:
+        return "0.0-review-mismatch" if name == "librosa" else real_version(name)
+
+    monkeypatch.setattr(environment_module.metadata, "version", mismatched_version)
+
+    with pytest.raises(RuntimeError, match="differs from Stage 4 lock"):
+        evaluate_manifest(
+            manifest,
+            "test",
+            output,
+            require_environment_lock=True,
+        )
+    assert not output.exists()
 
 
 def test_runner_rejects_root_like_output_targets(tmp_path: Path) -> None:

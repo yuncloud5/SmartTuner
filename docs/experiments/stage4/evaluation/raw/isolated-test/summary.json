@@ -7,11 +7,51 @@
   "environment": {
     "python_implementation": "CPython",
     "python_version": "3.12.3",
+    "expected_python_version": "3.12.3",
     "platform": "Windows-11-10.0.26200-SP0",
     "machine": "AMD64",
     "processor": "AMD64 Family 25 Model 68 Stepping 1, AuthenticAMD",
     "lock_file": "Backend/requirements-stage4-lock.txt",
-    "lock_sha256": "8b9fcf75c58878ae521a9dbd41978a56c6245193cfc7e20edea12c60e5c8b2b5"
+    "lock_sha256": "8b9fcf75c58878ae521a9dbd41978a56c6245193cfc7e20edea12c60e5c8b2b5",
+    "package_count": 34,
+    "installed_packages": {
+      "audioread": "3.1.0",
+      "certifi": "2024.12.14",
+      "cffi": "1.17.1",
+      "charset-normalizer": "3.3.2",
+      "contourpy": "1.2.0",
+      "cycler": "0.11.0",
+      "decorator": "5.1.1",
+      "fonttools": "4.51.0",
+      "idna": "3.7",
+      "joblib": "1.4.2",
+      "kiwisolver": "1.4.4",
+      "lazy_loader": "0.4",
+      "librosa": "0.11.0",
+      "llvmlite": "0.43.0",
+      "matplotlib": "3.9.2",
+      "msgpack": "1.0.3",
+      "numba": "0.60.0",
+      "numpy": "1.26.4",
+      "packaging": "24.1",
+      "pillow": "10.4.0",
+      "platformdirs": "3.10.0",
+      "pooch": "1.9.0",
+      "pycparser": "2.21",
+      "pyparsing": "3.1.2",
+      "python-dateutil": "2.9.0.post0",
+      "requests": "2.32.3",
+      "scikit-learn": "1.5.1",
+      "scipy": "1.13.1",
+      "six": "1.16.0",
+      "soundfile": "0.14.0",
+      "soxr": "1.1.0",
+      "threadpoolctl": "3.5.0",
+      "typing_extensions": "4.16.0",
+      "urllib3": "2.2.3"
+    },
+    "environment_matches_lock": true,
+    "mismatches": []
   },
   "split": "test",
   "config": {
@@ -35,6 +75,12 @@
       "minimum_chord_tone_ratio": 0.35,
       "minimum_confidence": 0.45,
       "selection_source": "GuitarSet development performers 00-01 only"
+    },
+    "timing_policy": {
+      "warmup_policy": "none",
+      "warmup_call_count": 0,
+      "cold_start_included": true,
+      "scope": "evaluator.predict only; audio loading excluded"
     }
   },
   "sample_counts": {
@@ -87,7 +133,7 @@
   "recognized_only_accuracy": 0.9652777777777778,
   "mean_absolute_cents_error": null,
   "macro_f1": 0.9650349650349651,
-  "p95_processing_time_ms": 84.69884999649366,
+  "p95_processing_time_ms": 80.98161500238348,
   "metrics_by_source_kind": {
     "public": {
       "sample_count": 144,
@@ -99,7 +145,7 @@
       "recognized_only_accuracy": 0.9652777777777778,
       "mean_absolute_cents_error": null,
       "macro_f1": 0.9650349650349651,
-      "p95_processing_time_ms": 84.69884999649366,
+      "p95_processing_time_ms": 80.98161500238348,
       "evaluated_labels": [
         "A#_major",
         "A#_minor",
@@ -140,7 +186,7 @@
         "recognized_only_accuracy": 0.9652777777777778,
         "mean_absolute_cents_error": null,
         "macro_f1": 0.9650349650349651,
-        "p95_processing_time_ms": 84.69884999649366,
+        "p95_processing_time_ms": 80.98161500238348,
         "evaluated_labels": [
           "A#_major",
           "A#_minor",
@@ -182,7 +228,7 @@
         "recognized_only_accuracy": 0.9652777777777778,
         "mean_absolute_cents_error": null,
         "macro_f1": 0.9650349650349651,
-        "p95_processing_time_ms": 84.69884999649366,
+        "p95_processing_time_ms": 80.98161500238348,
         "evaluated_labels": [
           "A#_major",
           "A#_minor",
@@ -224,7 +270,7 @@
         "recognized_only_accuracy": 0.9722222222222222,
         "mean_absolute_cents_error": null,
         "macro_f1": 0.9848484848484849,
-        "p95_processing_time_ms": 86.10680499987211,
+        "p95_processing_time_ms": 80.35197498393245,
         "evaluated_labels": [
           "A#_major",
           "A_major",
@@ -252,7 +298,7 @@
         "recognized_only_accuracy": 0.9583333333333334,
         "mean_absolute_cents_error": null,
         "macro_f1": 0.9708624708624708,
-        "p95_processing_time_ms": 83.60171500244178,
+        "p95_processing_time_ms": 81.01143499807222,
         "evaluated_labels": [
           "A#_minor",
           "A_minor",
@@ -269,5 +315,9 @@
         ]
       }
     }
+  },
+  "artifact_sha256": {
+    "predictions.csv": "6e4a69f0a8d20bfbcd45d46b1412a8416841f05cfe528fd394aa3cef4daa9a9d",
+    "confusion_matrix.csv": "2ee4d31fc73dd4c8da12b5d88d17e72a95d45a5cae76b3a81d76b16762cce700"
   }
 }

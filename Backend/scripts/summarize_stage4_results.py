@@ -128,6 +128,7 @@ def consolidate(
         output,
         overwrite=overwrite,
         workspace_root=workspace_root,
+        generator="stage4-chord-summary-v1",
     ) as staging:
         return _consolidate_into(result_specs, staging)
 

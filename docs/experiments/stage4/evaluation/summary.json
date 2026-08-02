@@ -16,7 +16,7 @@
       "recognized_only_accuracy": 0.8352713178294574,
       "major_accuracy": 0.8079800498753117,
       "minor_accuracy": 0.7535211267605634,
-      "p95_processing_time_ms": 85.37171998177655,
+      "p95_processing_time_ms": 84.93103999644518,
       "algorithm_identifier": "chord-cqt36-mean-template-stage4-steady-v1"
     },
     {
@@ -33,7 +33,7 @@
       "recognized_only_accuracy": 0.7207207207207207,
       "major_accuracy": 0.6842837273991655,
       "minor_accuracy": 0.5826771653543307,
-      "p95_processing_time_ms": 84.2225800093729,
+      "p95_processing_time_ms": 80.85540000465699,
       "algorithm_identifier": "chord-cqt36-mean-template-stage4-steady-v1"
     },
     {
@@ -50,7 +50,7 @@
       "recognized_only_accuracy": 0.9652777777777778,
       "major_accuracy": 0.9722222222222222,
       "minor_accuracy": 0.9583333333333334,
-      "p95_processing_time_ms": 84.69884999649366,
+      "p95_processing_time_ms": 80.98161500238348,
       "algorithm_identifier": "chord-cqt36-mean-template-stage4-steady-v1"
     }
   ],

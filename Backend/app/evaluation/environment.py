@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from importlib import metadata
 from pathlib import Path
 import platform
 from typing import Any
@@ -10,17 +11,59 @@ from typing import Any
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
 STAGE4_LOCK_PATH = BACKEND_ROOT / "requirements-stage4-lock.txt"
+EXPECTED_PYTHON = "3.12.3"
+
+
+def _locked_packages() -> dict[str, str]:
+    packages: dict[str, str] = {}
+    for line in STAGE4_LOCK_PATH.read_text(encoding="utf-8").splitlines():
+        entry = line.strip()
+        if not entry or entry.startswith("#"):
+            continue
+        name, separator, expected = entry.partition("==")
+        if not separator or not name or not expected:
+            raise ValueError(f"invalid exact lock entry: {entry!r}")
+        packages[name] = expected
+    return packages
 
 
 def stage4_environment_identity() -> dict[str, Any]:
-    """Return the committed lock identity recorded beside evaluator results."""
+    """Return the active runtime plus an actual lock conformance report."""
     raw = STAGE4_LOCK_PATH.read_bytes()
+    expected_packages = _locked_packages()
+    installed_packages: dict[str, str] = {}
+    mismatches: list[str] = []
+    python_version = platform.python_version()
+    if python_version != EXPECTED_PYTHON:
+        mismatches.append(f"python: expected {EXPECTED_PYTHON}, got {python_version}")
+    for name, expected in expected_packages.items():
+        try:
+            actual = metadata.version(name)
+        except metadata.PackageNotFoundError:
+            actual = "<missing>"
+        installed_packages[name] = actual
+        if actual != expected:
+            mismatches.append(f"{name}: expected {expected}, got {actual}")
     return {
         "python_implementation": platform.python_implementation(),
-        "python_version": platform.python_version(),
+        "python_version": python_version,
+        "expected_python_version": EXPECTED_PYTHON,
         "platform": platform.platform(),
         "machine": platform.machine(),
         "processor": platform.processor(),
         "lock_file": "Backend/requirements-stage4-lock.txt",
         "lock_sha256": hashlib.sha256(raw).hexdigest(),
+        "package_count": len(expected_packages),
+        "installed_packages": installed_packages,
+        "environment_matches_lock": not mismatches,
+        "mismatches": mismatches,
     }
+
+
+def require_stage4_environment() -> dict[str, Any]:
+    """Fail closed unless the active interpreter matches the evidence lock."""
+    identity = stage4_environment_identity()
+    if not identity["environment_matches_lock"]:
+        details = "; ".join(identity["mismatches"])
+        raise RuntimeError(f"active environment differs from Stage 4 lock: {details}")
+    return identity

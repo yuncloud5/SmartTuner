@@ -46,6 +46,7 @@ def main() -> int:
         sample_rate=16_000,
         overwrite=args.overwrite,
         registry=registry,
+        require_environment_lock=True,
     )
     print(json.dumps(summary, ensure_ascii=False, sort_keys=True))
     return 1 if summary["sample_counts"]["errors"] else 0

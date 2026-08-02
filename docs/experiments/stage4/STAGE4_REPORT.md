@@ -58,7 +58,7 @@ Iowa 直接调用 `piano-single-note-product-yin-v1`：16 kHz、4096 samples、A
 
 ## 4. 可复现命令
 
-从仓库根目录执行。第一次运行会下载约数百 MB 的公开音频；输出目录存在时，生成脚本默认拒绝覆盖，只有审阅后才能显式加入 `--overwrite`。
+从仓库根目录执行。第一次运行会下载约数百 MB 的公开音频；输出目录存在时，生成脚本默认拒绝覆盖。整目录生成器只有在目标含同一 generator/schema 的 ownership marker 时才接受 `--overwrite`，普通目录即使误加该参数也会拒绝。
 
 ```powershell
 # 仅用于重现实验数字的精确环境；不安装 TensorFlow/CUDA/Web 服务
@@ -83,14 +83,14 @@ python Backend/scripts/run_stage4_experiments.py --manifest experiments/datasets
 # 真实钢琴固定子集
 python Backend/scripts/fetch_iowa_piano.py --output experiments/datasets/iowa-piano-2001
 python Backend/scripts/prepare_iowa_piano_manifest.py --root experiments/datasets/iowa-piano-2001 --overwrite
-python Backend/scripts/evaluate_manifest.py --manifest experiments/datasets/iowa-piano-2001/manifest.csv --split test --output experiments/reproduced/stage4/raw/iowa-test --sample-rate 16000
+python Backend/scripts/evaluate_manifest.py --manifest experiments/datasets/iowa-piano-2001/manifest.csv --split test --output experiments/reproduced/stage4/raw/iowa-test --sample-rate 16000 --require-stage4-environment-lock
 
 # 把忽略目录中的原始结果复制为仓库内可审查产物并绘图
 python Backend/scripts/summarize_stage4_results.py --result guitarset-development=experiments/reproduced/stage4/raw/guitarset-development --result guitarset-test=experiments/reproduced/stage4/raw/guitarset-test --result isolated-test=experiments/reproduced/stage4/raw/isolated-test --output experiments/reproduced/stage4/evaluation
 python Backend/scripts/summarize_stage4_piano.py --result experiments/reproduced/stage4/raw/iowa-test --output experiments/reproduced/stage4/piano-evaluation
 ```
 
-上述 `experiments/reproduced/stage4/` 在 fresh checkout 中不存在，因此命令不会撞到已跟踪论文产物；重复运行时改用新目录，或在比较旧目录后显式加 `--overwrite`。三个汇总/实验生成器都会先在 sibling staging 目录完成全部文件，再整目录发布，失败时保留旧目录。
+上述 `experiments/reproduced/stage4/` 在 fresh checkout 中不存在，因此命令不会撞到已跟踪论文产物；重复运行时改用新目录，或在比较旧目录且确认 ownership marker 后显式加 `--overwrite`。选择、汇总和实验生成器都会先在 sibling staging 目录完成全部文件，再整目录发布，失败时保留旧目录。选择、和弦评估和实验入口强制检查运行中的 Python 与 34 个包；通用评估器在本命令中由显式开关启用同一检查。每份 raw summary 保存实际包版本，并用 SHA-256 绑定 predictions/confusion 内容。
 
 ## 5. 实验结果
 
@@ -110,7 +110,7 @@ python Backend/scripts/summarize_stage4_piano.py --result experiments/reproduced
 
 结论：**失败**。固定切片的初衷是避免看预测后挑最容易的片段，但 Iowa 文件的前导空白并不统一；例如 A0 的有效起音约在 4 秒附近，固定 0.15 秒片段被静音门限拒绝。高音区还有弱力度低于 `1e-3` 门限、YIN 半频/次谐波错误，以及历史钢琴高音实际频率跨越十二平均律最近音边界等现象。以上诊断发生在首次测试结果之后，不能用后验移动切片或改门限覆盖原始独立分数。下一轮若修复，应把这 33 条降为开发诊断集，并对未查看过的文件或另一钢琴做一次新测试。
 
-处理耗时 P95 为 `1.78 ms`，但最大值 `1603.09 ms` 出现在 `iowa-Piano.ff.Eb2` 的首次实际 YIN 调用，反映库冷启动。33 条的小样本总体 P95 恰好排除了单个冷启动，不能单独用于实时结论。
+处理耗时 P95 为 `1.61 ms`，但最大值 `1495.32 ms` 出现在 `iowa-Piano.ff.Eb2` 的首次实际 YIN 调用，反映库冷启动。本轮没有预热，首次调用计入统计；33 条的小样本总体 P95 恰好排除了单个冷启动，不能单独用于实时结论。
 
 ### E3/E4：24 类和弦分类与混淆矩阵
 
@@ -119,9 +119,9 @@ python Backend/scripts/summarize_stage4_piano.py --result experiments/reproduced
 
 | 数据/split | N | accuracy | Macro-F1 | coverage | major accuracy | minor accuracy | 算法 P95 ms |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| GuitarSet development | 543 | 0.7937 | 0.7592 | 0.9503 | 0.8080 | 0.7535 | 85.37 |
-| GuitarSet cross-player test | 973 | 0.6578 | 0.6102 | 0.9126 | 0.6843 | 0.5827 | 84.22 |
-| Isolated external test | 144 | 0.9653 | 0.9650 | 1.0000 | 0.9722 | 0.9583 | 84.70 |
+| GuitarSet development | 543 | 0.7937 | 0.7592 | 0.9503 | 0.8080 | 0.7535 | 84.93 |
+| GuitarSet cross-player test | 973 | 0.6578 | 0.6102 | 0.9126 | 0.6843 | 0.5827 | 80.86 |
+| Isolated external test | 144 | 0.9653 | 0.9650 | 1.0000 | 0.9722 | 0.9583 | 80.98 |
 
 结论：Isolated 测试超过最低与目标 Macro-F1；GuitarSet 按演奏者隔离的测试明显失败，且 minor 比 major 更弱。GuitarSet test 最低的逐类 F1 包括 `C_minor 0.10`、`F#_minor 0.2353`、`D#_minor 0.24`、`B_minor 0.2759`。不能把 Isolated 的六条/类均衡结果推广到连续演奏、更多演奏者或更多吉他。
 
@@ -146,9 +146,9 @@ Isolated 仅有 5 个错误：`C_major→E_minor`、`D#_minor→C#_minor`、`F_m
 
 | CQT 窗 | Macro-F1 | accuracy | P95 algorithm ms |
 | ---: | ---: | ---: | ---: |
-| 384 ms | 0.9577 | 0.9583 | 85.82 |
-| 512 ms | 0.9650 | 0.9653 | 84.06 |
-| 768 ms | 0.9650 | 0.9653 | 80.87 |
+| 384 ms | 0.9577 | 0.9583 | 81.20 |
+| 512 ms | 0.9650 | 0.9653 | 85.09 |
+| 768 ms | 0.9650 | 0.9653 | 79.23 |
 
 384 ms 是后续实时候选，但只允许在新的未查看数据上确认。
 
@@ -158,7 +158,7 @@ Isolated 仅有 5 个错误：`C_major→E_minor`、`D#_minor→C#_minor`、`F_m
 | 1024 | 0.7505 | 0.6458 | 0.6667 | 656.0 | 601.6 | 384 |
 | 2048 | 0.6941 | 0.5694 | 0.5764 | 755.2 | 640.0 | 512 |
 
-结论：算法本身 P95 约 `2.95-3.01 ms`，瓶颈是积累窗口、投票和拒识，而非单窗 CPU。三种 hop 的观测 P95 都未达到 500 ms。延迟从“稳态片段已位于后端内存”开始，不含采集、浏览器调度、WebSocket 排队和 UI paint，所以也不是端到端上界。
+本轮 `warmup_policy=none`，每条音频新建识别器后的首窗单列为 cold-start，其余单列为 steady-state；首窗/稳态 P95 分别为 hop 512：`3.17/3.15 ms`、hop 1024：`2.97/2.96 ms`、hop 2048：`3.00/3.06 ms`。包含二者的算法总体 P95 为 `2.96-3.15 ms`，瓶颈是积累窗口、投票和拒识，而非单窗 CPU。三种 hop 的观测 P95 都未达到 500 ms。延迟从“稳态片段已位于后端内存”开始，不含采集、浏览器调度、WebSocket 排队和 UI paint，所以也不是端到端上界。
 
 ### E7：稳定化前后抖动
 
@@ -194,7 +194,7 @@ Isolated 仅有 5 个错误：`C_major→E_minor`、`D#_minor→C#_minor`、`F_m
 
 | 检查 | 命令 | 当前结果 |
 | --- | --- | --- |
-| 后端完整回归 | `cd Backend; python -m pytest -q` | `575 passed, 6 warnings` |
+| 后端完整回归 | `cd Backend; python -m pytest -q` | `577 passed, 6 warnings` |
 | Stage 4 聚焦测试 | 数据集、CQT、实验、汇总和统一 runner 测试 | 已包含在完整回归；直接 CLI `--help` 另有子进程回归 |
 | Stage 4 核心行覆盖率 | Python 标准库 `trace --count --missing --summary`，85 项聚焦测试 | `ChordRecognizer 84%`、`Stage4 CQT 93%`、`PianoEvaluator 100%`、`PianoRecognizer 90%`、evaluation runner `93%` |
 | 前端测试与 V8 覆盖率 | `npm run test:coverage` | `67 passed`；Statements/Lines `91.73%`、Branches `86.71%`、Functions `87.50%` |

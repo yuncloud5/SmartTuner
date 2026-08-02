@@ -32,7 +32,7 @@ from app.chord.models import (
 from app.chord.recognizer import ChordRecognizer
 from app.evaluation.audio import load_audio
 from app.evaluation.cqt_chord import Stage4CqtChromaExtractor
-from app.evaluation.environment import stage4_environment_identity
+from app.evaluation.environment import require_stage4_environment
 from app.evaluation.manifest import (
     ManifestRow,
     load_manifest_snapshot,
@@ -256,6 +256,8 @@ def _realtime_stft_study(
         first_latencies: list[float] = []
         correct_latencies: list[float] = []
         processing_times: list[float] = []
+        cold_start_processing_times: list[float] = []
+        steady_state_processing_times: list[float] = []
         raw_jitter: list[float] = []
         display_jitter: list[float] = []
         for row, audio in samples:
@@ -266,12 +268,19 @@ def _realtime_stft_study(
             display_states: list[str] = []
             displayed = "<none>"
             stable_events: list[tuple[str, float]] = []
-            for stop in range(recognizer.analysis_window_size, len(audio) + 1, hop):
+            for window_index, stop in enumerate(
+                range(recognizer.analysis_window_size, len(audio) + 1, hop)
+            ):
                 audio_time[0] = stop / SAMPLE_RATE
                 started = perf_counter()
                 raw = recognizer.process(audio[:stop])
                 outcome = stabilizer.push(raw)
-                processing_times.append((perf_counter() - started) * 1000.0)
+                elapsed_ms = (perf_counter() - started) * 1000.0
+                processing_times.append(elapsed_ms)
+                if window_index == 0:
+                    cold_start_processing_times.append(elapsed_ms)
+                else:
+                    steady_state_processing_times.append(elapsed_ms)
                 raw_states.append(raw.label if raw.recognized else "<reject>")
                 if outcome.signal_state == SignalState.STABLE:
                     displayed = outcome.result.label
@@ -344,6 +353,26 @@ def _realtime_stft_study(
             "processing_window_count": len(processing_times),
             "p50_recognizer_plus_stabilizer_ms": _p50(processing_times),
             "p95_recognizer_plus_stabilizer_ms": _p95(processing_times),
+            "warmup_policy": "none",
+            "warmup_call_count": 0,
+            "cold_start_included_in_aggregate": True,
+            "cold_start_definition": (
+                "first analyzed window after constructing one recognizer per clip"
+            ),
+            "cold_start_window_count": len(cold_start_processing_times),
+            "p50_cold_start_recognizer_plus_stabilizer_ms": _p50(
+                cold_start_processing_times
+            ),
+            "p95_cold_start_recognizer_plus_stabilizer_ms": _p95(
+                cold_start_processing_times
+            ),
+            "steady_state_window_count": len(steady_state_processing_times),
+            "p50_steady_state_recognizer_plus_stabilizer_ms": _p50(
+                steady_state_processing_times
+            ),
+            "p95_steady_state_recognizer_plus_stabilizer_ms": _p95(
+                steady_state_processing_times
+            ),
             "raw_jitter_contributor_count": len(raw_jitter),
             "stabilized_jitter_contributor_count": len(display_jitter),
             "mean_raw_visible_label_jitter_rate": float(np.mean(raw_jitter)),
@@ -470,16 +499,20 @@ def _plots(output: Path, summary: dict[str, Any]) -> None:
 def run_experiments(
     manifest: Path, output: Path, overwrite: bool = False
 ) -> dict[str, Any]:
+    environment = require_stage4_environment()
     workspace_root = Path(__file__).resolve().parents[2]
     with staged_output_directory(
         output,
         overwrite=overwrite,
         workspace_root=workspace_root,
+        generator="stage4-isolated-holdout-experiments-v1",
     ) as staging:
-        return _run_experiments_into(manifest, staging)
+        return _run_experiments_into(manifest, staging, environment)
 
 
-def _run_experiments_into(manifest: Path, output: Path) -> dict[str, Any]:
+def _run_experiments_into(
+    manifest: Path, output: Path, environment: dict[str, Any]
+) -> dict[str, Any]:
     digest, audio_digest, audio_file_count, samples = _load_test_audio(manifest)
     prediction_rows: list[dict[str, Any]] = []
     windows, noise = _cqt_studies(samples, prediction_rows)
@@ -490,7 +523,7 @@ def _run_experiments_into(manifest: Path, output: Path) -> dict[str, Any]:
         "manifest_sha256": digest,
         "audio_set_sha256": audio_digest,
         "audio_file_count": audio_file_count,
-        "environment": stage4_environment_identity(),
+        "environment": environment,
         "sample_count": len(samples),
         "sample_rate": SAMPLE_RATE,
         "locked_cqt_thresholds": LOCKED_THRESHOLDS,

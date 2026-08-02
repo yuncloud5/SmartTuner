@@ -20,7 +20,7 @@ from app.audio.preprocess import preprocess
 from app.chord.classifier import ChordTemplateClassifier
 from app.evaluation.audio import load_audio
 from app.evaluation.cqt_chord import Stage4CqtChromaExtractor
-from app.evaluation.environment import stage4_environment_identity
+from app.evaluation.environment import require_stage4_environment
 from app.evaluation.manifest import (
     ManifestRow,
     load_manifest_snapshot,
@@ -85,16 +85,20 @@ def _write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
 def select_candidates(
     manifest: Path, output: Path, overwrite: bool = False
 ) -> dict[str, Any]:
+    environment = require_stage4_environment()
     workspace_root = Path(__file__).resolve().parents[2]
     with staged_output_directory(
         output,
         overwrite=overwrite,
         workspace_root=workspace_root,
+        generator="stage4-development-selection-v1",
     ) as staging:
-        return _select_into(manifest, staging)
+        return _select_into(manifest, staging, environment)
 
 
-def _select_into(manifest: Path, output: Path) -> dict[str, Any]:
+def _select_into(
+    manifest: Path, output: Path, environment: dict[str, Any]
+) -> dict[str, Any]:
     snapshot = load_manifest_snapshot(manifest)
     rows = [row for row in snapshot.rows if row.split == "development"]
     if not rows or any(
@@ -165,7 +169,7 @@ def _select_into(manifest: Path, output: Path) -> dict[str, Any]:
         "manifest_sha256": snapshot.sha256,
         "audio_set_sha256": audio_identity.sha256,
         "audio_file_count": audio_identity.file_count,
-        "environment": stage4_environment_identity(),
+        "environment": environment,
         "split": "development",
         "sample_count": len(rows),
         "candidate_count": len(CANDIDATES),

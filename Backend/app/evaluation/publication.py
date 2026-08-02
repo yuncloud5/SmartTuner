@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+import json
 import os
 from pathlib import Path
 import shutil
 from typing import Iterator
 import uuid
+
+
+OWNERSHIP_MARKER = ".smarttuner-artifact-owner.json"
+OWNERSHIP_SCHEMA = "smarttuner-generated-artifact-directory-v1"
 
 
 def _validated_output(output: str | Path, workspace_root: Path) -> Path:
@@ -31,17 +36,44 @@ def _validated_output(output: str | Path, workspace_root: Path) -> Path:
     return resolved
 
 
+def _expected_ownership(generator: str) -> dict[str, str]:
+    normalized = generator.strip()
+    if not normalized:
+        raise ValueError("generator identity must not be empty")
+    return {"schema": OWNERSHIP_SCHEMA, "generator": normalized}
+
+
+def _require_owned_target(target: Path, expected: dict[str, str]) -> None:
+    marker = target / OWNERSHIP_MARKER
+    if marker.is_symlink() or not marker.is_file():
+        raise PermissionError(
+            f"refusing to overwrite unowned artifact directory: {target}"
+        )
+    try:
+        actual = json.loads(marker.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise PermissionError(f"invalid artifact ownership marker: {marker}") from error
+    if actual != expected:
+        raise PermissionError(
+            f"artifact directory is owned by a different generator: {target}"
+        )
+
+
 @contextmanager
 def staged_output_directory(
     output: str | Path,
     *,
     overwrite: bool,
     workspace_root: Path,
+    generator: str,
 ) -> Iterator[Path]:
     """Build in a sibling directory, then replace the complete artifact set."""
     target = _validated_output(output, workspace_root)
+    ownership = _expected_ownership(generator)
     if target.exists() and not overwrite:
         raise FileExistsError(f"output exists: {target}; pass --overwrite")
+    if target.exists():
+        _require_owned_target(target, ownership)
     target.parent.mkdir(parents=True, exist_ok=True)
     token = uuid.uuid4().hex
     staging = target.with_name(f".{target.name}.staging-{token}")
@@ -50,6 +82,13 @@ def staged_output_directory(
     published = False
     try:
         yield staging
+        marker = staging / OWNERSHIP_MARKER
+        if marker.exists() or marker.is_symlink():
+            raise ValueError(f"generator must not write reserved marker: {marker}")
+        marker.write_text(
+            json.dumps(ownership, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
         if target.exists():
             os.replace(target, backup)
         try:

@@ -141,7 +141,7 @@ SmartTuner 是一个面向吉他与钢琴学习者的网页端音频分析系统
 
 **Stage 4 状态：实验设施与量化证据完成，指标并非全部通过。** 和弦存在一个满足最低 Macro-F1 的外部测试，可进入 Stage 5 练习闭环；钢琴公开样本、和弦跨演奏者和 500 ms 实时门槛仍是最终毕业设计的阻塞性质量债务。用户决定此前基础钢琴人工验证直接按通过推进，这不会生成缺失的浏览器、延迟或准确率数字。
 
-Stage 4 最终代码上：后端完整回归 `575 passed, 6 warnings`；Python 标准库 trace 的核心行覆盖率为 `ChordRecognizer 84%`、Stage 4 CQT `93%`、`PianoEvaluator 100%`、`PianoRecognizer 90%`、evaluation runner `93%`；前端 `67 passed`，V8 Statements/Lines `91.73%`、Branches `86.71%`、Functions `87.50%`；生产构建通过，JavaScript `1,064.45 kB`（gzip `352.53 kB`），仍有 `>500 kB` 警告。
+Stage 4 最终代码上：后端完整回归 `577 passed, 6 warnings`；Python 标准库 trace 的核心行覆盖率为 `ChordRecognizer 84%`、Stage 4 CQT `93%`、`PianoEvaluator 100%`、`PianoRecognizer 90%`、evaluation runner `93%`；前端 `67 passed`，V8 Statements/Lines `91.73%`、Branches `86.71%`、Functions `87.50%`；生产构建通过，JavaScript `1,064.45 kB`（gzip `352.53 kB`），仍有 `>500 kB` 警告。
 
 ## 项目结构
 

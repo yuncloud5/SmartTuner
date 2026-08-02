@@ -85,6 +85,7 @@ def summarize(result: Path, output: Path, overwrite: bool = False) -> dict[str, 
         output,
         overwrite=overwrite,
         workspace_root=workspace_root,
+        generator="stage4-piano-summary-v1",
     ) as staging:
         return _summarize_into(result, staging)
 

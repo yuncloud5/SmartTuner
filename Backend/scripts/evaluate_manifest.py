@@ -30,6 +30,11 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="replace only known generated result files in an existing directory",
     )
+    parser.add_argument(
+        "--require-stage4-environment-lock",
+        action="store_true",
+        help="fail unless CPython and installed packages match the Stage 4 lock",
+    )
     return parser
 
 
@@ -41,6 +46,7 @@ def main() -> int:
         output_path=args.output,
         sample_rate=args.sample_rate,
         overwrite=args.overwrite,
+        require_environment_lock=args.require_stage4_environment_lock,
     )
     print(json.dumps(summary, ensure_ascii=False, sort_keys=True))
     return 1 if summary["sample_counts"]["errors"] else 0

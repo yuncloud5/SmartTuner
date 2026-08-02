@@ -86,7 +86,7 @@ results/<run-name>/
 
 三个数据源的许可、版本、样本数、清单 SHA、完整参数、命令、raw、图表、结果和局限性集中记录在 [Stage 4 实验报告](../docs/experiments/stage4/STAGE4_REPORT.md)。下面只说明脚本职责与最短复现顺序。
 
-先用 CPython `3.12.3` 创建独立环境，安装 `Backend/requirements-stage4-lock.txt`，再运行 `verify_stage4_environment.py`；summary 会记录锁文件 SHA、平台与 CPU。下面输出统一放到 Git 忽略且 fresh checkout 不存在的 `experiments/reproduced/stage4/`，避免直接覆盖已跟踪论文证据。
+先用 CPython `3.12.3` 创建独立环境，安装 `Backend/requirements-stage4-lock.txt`，再运行 `verify_stage4_environment.py`；Stage 4 的选择、评估和实验入口还会 fail-closed 复查，summary 记录锁文件 SHA、实际 34 包版本、匹配状态、平台与 CPU。下面输出统一放到 Git 忽略且 fresh checkout 不存在的 `experiments/reproduced/stage4/`，避免直接覆盖已跟踪论文证据。
 
 ### GuitarSet
 
@@ -116,14 +116,14 @@ python Backend/scripts/run_stage4_experiments.py --manifest experiments/datasets
 ```powershell
 python Backend/scripts/fetch_iowa_piano.py --output experiments/datasets/iowa-piano-2001
 python Backend/scripts/prepare_iowa_piano_manifest.py --root experiments/datasets/iowa-piano-2001 --overwrite
-python Backend/scripts/evaluate_manifest.py --manifest experiments/datasets/iowa-piano-2001/manifest.csv --split test --output experiments/reproduced/stage4/raw/iowa-test --sample-rate 16000
+python Backend/scripts/evaluate_manifest.py --manifest experiments/datasets/iowa-piano-2001/manifest.csv --split test --output experiments/reproduced/stage4/raw/iowa-test --sample-rate 16000 --require-stage4-environment-lock
 ```
 
 下载器固定 pp/mf/ff 各 11 个 AIFF 的长度和 SHA-256，并转换为 PCM-16 FLAC。清单在查看预测前统一固定 `offset=0.150 s, duration=0.512 s`。该策略暴露了文件前导空白不一致并导致首次测试失败；结果必须保留，不能看完后移动片段再覆盖为独立测试。
 
 ### 汇总与覆盖
 
-`summarize_stage4_results.py` 和 `summarize_stage4_piano.py` 只读取现有 raw，复制已知结果文件并生成逐类/分组 CSV、失败表和 PNG，不重新调用分类器。发布前会从 predictions 重算 aggregate/大小调指标与混淆矩阵，校验 split、source、manifest SHA、音频集合 SHA 和环境锁；任一文件同长度但内容陈旧也会拒绝。输出先写 sibling staging，再整目录替换，因此中断不会留下新旧混合结果；显式 `--overwrite` 会删除旧目录中不再属于生成清单的陈旧文件。
+`summarize_stage4_results.py` 和 `summarize_stage4_piano.py` 只读取现有 raw，复制已知结果文件并生成逐类/分组 CSV、失败表和 PNG，不重新调用分类器。发布前会先校验 predictions/confusion 的内容 SHA，再从 predictions 重算 aggregate/大小调指标与混淆矩阵，并检查 split、source、manifest/音频身份字段和实际环境锁状态；任一文件同长度但内容陈旧也会拒绝。输出先写 sibling staging，再整目录替换，因此中断不会留下新旧混合结果。目标目录由隐藏 ownership marker 绑定 generator/schema；`--overwrite` 只接受同一生成器拥有的目录，拒绝普通资料或源码目录。
 
 ## 公共数据、真实数据与隐私
 

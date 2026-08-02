@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 import csv
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -126,6 +127,14 @@ def load_validated_result(
     if missing:
         raise FileNotFoundError(f"result misses files: {missing}")
     summary = json.loads((directory / "summary.json").read_text(encoding="utf-8"))
+    artifact_sha256 = summary.get("artifact_sha256")
+    if not isinstance(artifact_sha256, dict):
+        raise ValueError("summary artifact_sha256 is missing")
+    for name in ("predictions.csv", "confusion_matrix.csv"):
+        expected = artifact_sha256.get(name)
+        actual = hashlib.sha256((directory / name).read_bytes()).hexdigest()
+        if expected != actual:
+            raise ValueError(f"{name} content hash differs from summary")
     with (directory / "predictions.csv").open(encoding="utf-8", newline="") as handle:
         predictions = list(csv.DictReader(handle))
     with (directory / "confusion_matrix.csv").open(
@@ -189,6 +198,13 @@ def load_validated_result(
     environment = summary.get("environment", {})
     if not isinstance(environment.get("lock_sha256"), str):
         raise ValueError("summary environment lock identity is missing")
+    if environment.get("environment_matches_lock") is not True:
+        raise ValueError("summary environment did not match the Stage 4 lock")
+    installed_packages = environment.get("installed_packages")
+    if not isinstance(installed_packages, dict) or len(
+        installed_packages
+    ) != environment.get("package_count"):
+        raise ValueError("summary installed package identity is incomplete")
 
     _validate_confusion(predictions, confusion)
     return summary, predictions, confusion

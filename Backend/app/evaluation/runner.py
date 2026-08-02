@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 from dataclasses import asdict, dataclass
+import hashlib
 import io
 import json
 import os
@@ -15,7 +16,10 @@ import uuid
 
 from app.evaluation.audio import RESAMPLE_METHOD, load_audio
 from app.evaluation.errors import AudioLoadError, RecoverablePredictionError
-from app.evaluation.environment import stage4_environment_identity
+from app.evaluation.environment import (
+    require_stage4_environment,
+    stage4_environment_identity,
+)
 from app.evaluation.manifest import (
     MANIFEST_SCHEMA_VERSION,
     ManifestRow,
@@ -265,6 +269,12 @@ def _serialize_artifacts(
     canonical_labels: tuple[str, ...],
 ) -> dict[str, bytes]:
     """Serialize every artifact before the output directory is mutated."""
+    prediction_bytes = _serialize_predictions(prediction_rows)
+    confusion_bytes = _serialize_confusion_matrix(prediction_rows, canonical_labels)
+    summary["artifact_sha256"] = {
+        "predictions.csv": hashlib.sha256(prediction_bytes).hexdigest(),
+        "confusion_matrix.csv": hashlib.sha256(confusion_bytes).hexdigest(),
+    }
     summary_bytes = (
         json.dumps(
             summary,
@@ -275,11 +285,9 @@ def _serialize_artifacts(
         + "\n"
     ).encode("utf-8")
     return {
-        "predictions.csv": _serialize_predictions(prediction_rows),
+        "predictions.csv": prediction_bytes,
         "summary.json": summary_bytes,
-        "confusion_matrix.csv": _serialize_confusion_matrix(
-            prediction_rows, canonical_labels
-        ),
+        "confusion_matrix.csv": confusion_bytes,
     }
 
 
@@ -419,10 +427,16 @@ def evaluate_manifest(
     sample_rate: int = 16000,
     overwrite: bool = False,
     registry: EvaluatorRegistry | None = None,
+    require_environment_lock: bool = False,
 ) -> dict[str, Any]:
     """Evaluate one homogeneous split and transactionally publish artifacts."""
     if sample_rate <= 0:
         raise ValueError("sample_rate must be > 0")
+    environment = (
+        require_stage4_environment()
+        if require_environment_lock
+        else stage4_environment_identity()
+    )
     snapshot = load_manifest_snapshot(manifest_path)
     selected_rows = [row for row in snapshot.rows if row.split == split]
     if not selected_rows:
@@ -506,7 +520,7 @@ def evaluate_manifest(
         "manifest_sha256": snapshot.sha256,
         "audio_set_sha256": audio_identity.sha256,
         "audio_file_count": audio_identity.file_count,
-        "environment": stage4_environment_identity(),
+        "environment": environment,
         "split": split,
         "config": {
             "sample_rate": sample_rate,
@@ -514,6 +528,12 @@ def evaluate_manifest(
             "clip_boundary_method": "nearest-source-sample",
             "resample_method": RESAMPLE_METHOD,
             "algorithm": getattr(evaluator, "evaluation_config", {}),
+            "timing_policy": {
+                "warmup_policy": "none",
+                "warmup_call_count": 0,
+                "cold_start_included": True,
+                "scope": "evaluator.predict only; audio loading excluded",
+            },
         },
         "sample_counts": {
             "all": len(prediction_rows),

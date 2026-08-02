@@ -54,14 +54,20 @@ def test_transactional_directory_publish_rolls_back_and_removes_stale_files(
     tmp_path: Path,
 ) -> None:
     target = tmp_path / "report"
-    target.mkdir()
-    (target / "old.txt").write_text("old", encoding="utf-8")
+    with staged_output_directory(
+        target,
+        overwrite=False,
+        workspace_root=Path.cwd(),
+        generator="fixture-report-v1",
+    ) as staging:
+        (staging / "old.txt").write_text("old", encoding="utf-8")
 
     with pytest.raises(RuntimeError, match="injected"):
         with staged_output_directory(
             target,
             overwrite=True,
             workspace_root=Path.cwd(),
+            generator="fixture-report-v1",
         ) as staging:
             (staging / "new.txt").write_text("new", encoding="utf-8")
             raise RuntimeError("injected")
@@ -71,10 +77,47 @@ def test_transactional_directory_publish_rolls_back_and_removes_stale_files(
         target,
         overwrite=True,
         workspace_root=Path.cwd(),
+        generator="fixture-report-v1",
     ) as staging:
         (staging / "new.txt").write_text("new", encoding="utf-8")
     assert (target / "new.txt").read_text(encoding="utf-8") == "new"
     assert not (target / "old.txt").exists()
+
+
+def test_transactional_directory_refuses_unowned_or_other_generator(
+    tmp_path: Path,
+) -> None:
+    target = tmp_path / "ordinary-directory"
+    target.mkdir()
+    important = target / "important.txt"
+    important.write_text("keep", encoding="utf-8")
+
+    with pytest.raises(PermissionError, match="unowned"):
+        with staged_output_directory(
+            target,
+            overwrite=True,
+            workspace_root=Path.cwd(),
+            generator="fixture-report-v1",
+        ):
+            pass
+    assert important.read_text(encoding="utf-8") == "keep"
+
+    owned = tmp_path / "owned"
+    with staged_output_directory(
+        owned,
+        overwrite=False,
+        workspace_root=Path.cwd(),
+        generator="first-generator-v1",
+    ):
+        pass
+    with pytest.raises(PermissionError, match="different generator"):
+        with staged_output_directory(
+            owned,
+            overwrite=True,
+            workspace_root=Path.cwd(),
+            generator="second-generator-v1",
+        ):
+            pass
 
 
 def test_report_can_publish_header_only_failure_table(tmp_path: Path) -> None:
