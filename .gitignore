@@ -56,5 +56,13 @@ credentials/
 # Generated evaluation fixtures and result artifacts
 /experiments/generated/
 /experiments/results/
+/experiments/datasets/*/annotation/
+/experiments/datasets/*/audio_mono-mic/
+/experiments/datasets/*/source/
+/experiments/datasets/*/audio/
+/experiments/datasets/*/data/
+/experiments/datasets/*/.cache/
+/experiments/datasets/*/*.zip
+/experiments/datasets/*/*.part
 /Backend/generated/
 /Backend/results/

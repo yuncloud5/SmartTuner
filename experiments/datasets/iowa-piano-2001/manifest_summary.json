@@ -1,0 +1,21 @@
+{
+  "schema_version": "smarttuner-public-manifest-summary-v1",
+  "dataset_id": "iowa-piano-2001-stage4-v1",
+  "source_page_url": "https://theremin.music.uiowa.edu/MISPiano.html",
+  "license": "University of Iowa MIS: downloadable and usable without restrictions",
+  "manifest_sha256": "9b30adfd4a6def66ec011448224413828c6ca4cdd773f2d8c7879cb0f1788783",
+  "sample_count": 33,
+  "counts_by_dynamic": {
+    "ff": 11,
+    "mf": 11,
+    "pp": 11
+  },
+  "counts_by_register": {
+    "low": 9,
+    "middle": 12,
+    "high": 12
+  },
+  "clip_offset_seconds": 0.15,
+  "clip_duration_seconds": 0.512,
+  "selection_boundary": "One piano, performer, 2001 recording session, and fixed 33-file coverage subset. No prediction-dependent clip selection."
+}

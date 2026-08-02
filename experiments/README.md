@@ -1,6 +1,6 @@
 # SmartTuner 可复现评估
 
-本目录只跟踪评估契约和说明，不跟踪生成音频、运行结果、私有录音或下载的数据。`generated/` 与 `results/` 已由根目录 `.gitignore` 排除。
+本目录跟踪评估契约、公开数据元信息和固定清单，不跟踪生成音频、私有录音、下载数据或临时运行结果。`generated/`、`results/` 与各数据集的音频/缓存目录已由根目录 `.gitignore` 排除；Stage 4 可审查的 raw 副本、汇总表和图表位于 `docs/experiments/stage4/`。
 
 > **证据边界：合成音频只验证“生成清单 → 加载音频 → 产品识别器 → 指标与文件输出”整条链路。它不是钢琴音色、真实乐器、公开数据或产品准确率证据，不能作为对外准确率数字。**
 
@@ -59,6 +59,7 @@ python scripts/evaluate_manifest.py --manifest ..\experiments\generated\syntheti
 - `recognized_only_accuracy = correct / recognized`。
 - `mean_absolute_cents_error` 只取分类正确样本的绝对音分误差均值。
 - `macro_f1` 对所选期望行中实际出现的规范标签排序后逐类计算再取非加权平均；拒识产生假阴性，但 `<reject>` 不是评分类别。
+- chord-only 运行额外按**期望标签**分组输出 `metrics_by_chord_quality.major/minor`；不能按预测标签分组，否则跨大小调的错误会迁移分母并虚增两边准确率。
 - `p95_processing_time_ms` 是实际调用评估器的线性插值 95 百分位，不包含文件读取；音频加载失败的 `processing_time_ms` 为 `null`，不会以伪造的 0 ms 拉低 P95。若没有任何评估器调用，P95 为 `null`。
 - 任何空分母都写 JSON `null`，不写 0。
 
@@ -80,6 +81,46 @@ results/<run-name>/
 和弦评估器标识为 `chord-major-minor-stft-template-v1`。它按产品路径执行原始 RMS 静音门限、采样率感知窗口、Hann STFT 功率谱、12 维色度中值、24 类模板余弦排序和拒识。当前参数是工程基线，不是用独立公开开发集完成的最优参数；固定 A440 `tuning=0.0` 是为了让基线可重复，调音偏移补偿需要在 Stage 4 用隔离数据比较。
 
 仓库内合成三和弦只用于标签旋转、转位、协议和工具链 smoke。Stage 4 必须用与参数调优隔离的公开/真实测试集生成 24 类混淆矩阵、Macro-F1、大/小三和弦分项准确率和失败案例，才能判断是否达到 `0.75` 的最低 Macro-F1 门槛。
+
+## Stage 4 公开数据复现
+
+三个数据源的许可、版本、样本数、清单 SHA、完整参数、命令、raw、图表、结果和局限性集中记录在 [Stage 4 实验报告](../docs/experiments/stage4/STAGE4_REPORT.md)。下面只说明脚本职责与最短复现顺序。
+
+### GuitarSet
+
+```powershell
+python Backend/scripts/fetch_guitarset.py --output experiments/datasets/guitarset-v1.1.0
+python Backend/scripts/prepare_guitarset_manifest.py --dataset-root experiments/datasets/guitarset-v1.1.0
+python Backend/scripts/evaluate_stage4_chords.py --manifest experiments/datasets/guitarset-v1.1.0/manifest.csv --split development --output experiments/results/guitarset-v1.1.0-development-cqt-locked
+python Backend/scripts/evaluate_stage4_chords.py --manifest experiments/datasets/guitarset-v1.1.0/manifest.csv --split test --output experiments/results/guitarset-v1.1.0-test-cqt-locked
+```
+
+下载器固定 Zenodo v1.1.0 两个归档的长度与 MD5；清单只选择 comping 中实际标注仍保留目标根音和大小三度家族的事件。演奏者 `00-01` 只进 development，`02-05` 只进 test。test 已被一次汇总查看，后续不能继续在它上面调参后仍称独立测试。
+
+### Isolated Guitar Chords
+
+```powershell
+python Backend/scripts/fetch_isolated_guitar_chords.py --output experiments/datasets/isolated-guitar-chords-873968c
+python Backend/scripts/prepare_isolated_guitar_chords_manifest.py --dataset-root experiments/datasets/isolated-guitar-chords-873968c
+python Backend/scripts/evaluate_stage4_chords.py --manifest experiments/datasets/isolated-guitar-chords-873968c/manifest.csv --split test --output experiments/results/isolated-guitar-chords-873968c-test-cqt-locked
+python Backend/scripts/run_stage4_experiments.py --manifest experiments/datasets/isolated-guitar-chords-873968c/manifest.csv --output docs/experiments/stage4/isolated-holdout-ablations
+```
+
+下载器固定仓库提交和 144 个 Test WAV 的 LFS SHA-256/长度；Train 和 Noise 不下载、不索引。该源只有一个报告的演奏者和一把吉他，不能作为跨演奏者结论。
+
+### University of Iowa MIS Piano
+
+```powershell
+python Backend/scripts/fetch_iowa_piano.py --output experiments/datasets/iowa-piano-2001
+python Backend/scripts/prepare_iowa_piano_manifest.py --root experiments/datasets/iowa-piano-2001
+python Backend/scripts/evaluate_manifest.py --manifest experiments/datasets/iowa-piano-2001/manifest.csv --split test --output experiments/results/iowa-piano-2001-stage4-v1 --sample-rate 16000
+```
+
+下载器固定 pp/mf/ff 各 11 个 AIFF 的长度和 SHA-256，并转换为 PCM-16 FLAC。清单在查看预测前统一固定 `offset=0.150 s, duration=0.512 s`。该策略暴露了文件前导空白不一致并导致首次测试失败；结果必须保留，不能看完后移动片段再覆盖为独立测试。
+
+### 汇总与覆盖
+
+`summarize_stage4_results.py` 和 `summarize_stage4_piano.py` 只读取现有 raw，复制已知结果文件并生成逐类/分组 CSV、失败表和 PNG，不重新调用分类器。输出目录默认必须不存在；重跑只有显式 `--overwrite` 才允许替换已知产物。汇总支持零失败的 header-only CSV，不会因为模型恰好全对而失败。
 
 ## 公共数据、真实数据与隐私
 

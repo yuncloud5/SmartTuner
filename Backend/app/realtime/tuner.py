@@ -40,9 +40,9 @@ TUNER_MINIMUM_WINDOW_SIZE = 4096
 def _tuner_analysis_window_size(sample_rate: int, fmin: float) -> int:
     """Choose a full-window YIN frame for the lowest configured frequency."""
     minimum_samples = math.ceil(TUNER_ANALYSIS_CYCLES * sample_rate / fmin)
-    aligned_samples = math.ceil(
-        minimum_samples / TUNER_WINDOW_ALIGNMENT
-    ) * TUNER_WINDOW_ALIGNMENT
+    aligned_samples = (
+        math.ceil(minimum_samples / TUNER_WINDOW_ALIGNMENT) * TUNER_WINDOW_ALIGNMENT
+    )
     return max(TUNER_MINIMUM_WINDOW_SIZE, aligned_samples)
 
 
@@ -106,9 +106,7 @@ class RealTimeTuner:
         silence_threshold: float = 1e-3,
     ) -> None:
         if sample_rate <= 0:
-            raise ValueError(
-                f"sample_rate 必须为正整数，当前值: {sample_rate}"
-            )
+            raise ValueError(f"sample_rate 必须为正整数，当前值: {sample_rate}")
         if fmin <= 0:
             raise ValueError(f"fmin 必须大于 0，当前值: {fmin}")
         if silence_threshold < 0:
@@ -154,6 +152,27 @@ class RealTimeTuner:
     def analysis_window_size(self) -> int:
         """当前 YIN 路径要求调用方提供的完整窗口样本数。"""
         return self._pitch_detector.frame_length
+
+    @property
+    def analysis_config(self) -> dict[str, object]:
+        """Expose the exact pitch path parameters for experiment reports.
+
+        This is intentionally read-only evidence metadata.  Runtime code still
+        configures the detector through the constructor, so an evaluation
+        report cannot silently mutate product behavior.
+        """
+        return {
+            "pitch_algorithm": "librosa.yin",
+            "sample_rate": self._sample_rate,
+            "fmin_hz": self._pitch_detector.fmin,
+            "fmax_hz": self._pitch_detector.fmax,
+            "frame_length_samples": self._pitch_detector.frame_length,
+            "center": self._pitch_detector.center,
+            "frequency_aggregation": "median-valid-f0-then-round-0.1Hz",
+            "raw_rms_silence_threshold": self._silence_threshold,
+            "dc_removal": self._apply_dc_removal,
+            "peak_normalization": self._apply_normalization,
+        }
 
     @property
     def tuning_engine(self) -> TuningEngine:

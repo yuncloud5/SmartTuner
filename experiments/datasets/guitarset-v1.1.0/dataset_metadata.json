@@ -1,0 +1,24 @@
+{
+  "archives": [
+    {
+      "extracted_directory": "annotation",
+      "md5": "b39b78e63d3446f2e54ddb7a54df9b10",
+      "name": "annotation.zip",
+      "size": 39132574,
+      "url": "https://zenodo.org/api/records/3371780/files/annotation.zip/content"
+    },
+    {
+      "extracted_directory": "audio_mono-mic",
+      "md5": "275966d6610ac34999b58426beb119c3",
+      "name": "audio_mono-mic.zip",
+      "size": 656927981,
+      "url": "https://zenodo.org/api/records/3371780/files/audio_mono-mic.zip/content"
+    }
+  ],
+  "dataset": "GuitarSet",
+  "doi": "https://doi.org/10.5281/zenodo.3371780",
+  "evidence_boundary": "The mono-microphone recordings are real acoustic guitar audio. The selected chord target is the score-intended major/minor label; performed extensions and omissions remain genuine failure cases.",
+  "license": "CC BY 4.0",
+  "record_url": "https://zenodo.org/records/3371780",
+  "version": "1.1.0"
+}

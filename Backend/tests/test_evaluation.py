@@ -46,9 +46,7 @@ def _write_chord_wav(path: Path, *, sample_rate: int = 16000) -> None:
     sample_count = 4096
     time = np.arange(sample_count, dtype=np.float64) / sample_rate
     frequencies = (261.625565, 329.627557, 391.995436)
-    audio = sum(
-        np.sin(2 * np.pi * frequency * time) for frequency in frequencies
-    )
+    audio = sum(np.sin(2 * np.pi * frequency * time) for frequency in frequencies)
     audio = (0.8 * audio / np.max(np.abs(audio))).astype(np.float32)
     sf.write(path, audio, sample_rate, subtype="FLOAT")
 
@@ -383,6 +381,18 @@ def test_registry_has_clear_unsupported_task_error() -> None:
         EvaluatorRegistry().create("single_note", "guitar", sample_rate=16000)
 
 
+def test_piano_evaluator_publishes_product_yin_configuration() -> None:
+    config = PianoEvaluator(sample_rate=16000).evaluation_config
+
+    assert config["pitch_algorithm"] == "librosa.yin"
+    assert config["sample_rate"] == 16000
+    assert config["frame_length_samples"] == 4096
+    assert config["center"] is False
+    assert config["raw_rms_silence_threshold"] == pytest.approx(1e-3)
+    assert config["midi_min"] == 21
+    assert config["midi_max"] == 108
+
+
 class _ProductChordRecognizer:
     def __init__(self, result: ChordResult) -> None:
         self.result = result
@@ -395,9 +405,9 @@ def test_chord_evaluator_adapts_product_result_and_rejection() -> None:
     recognized = ChordTemplateClassifier().classify(
         np.array([1, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0], dtype=np.float64)
     )
-    prediction = ChordEvaluator(
-        recognizer=_ProductChordRecognizer(recognized)
-    ).predict("C_major", np.ones(4096, dtype=np.float32))
+    prediction = ChordEvaluator(recognizer=_ProductChordRecognizer(recognized)).predict(
+        "C_major", np.ones(4096, dtype=np.float32)
+    )
     rejected = ChordEvaluator(
         recognizer=_ProductChordRecognizer(rejected_chord_result("ambiguous"))
     ).predict("C_major", np.ones(4096, dtype=np.float32))
@@ -451,7 +461,7 @@ def test_default_registry_runs_product_chord_evaluator(
 
 class _ChordEvaluator:
     algorithm_identifier = "test-chord-v1"
-    canonical_labels = ("C_major",)
+    canonical_labels = ("C_major", "C_minor")
 
     def predict(self, expected_label: str, audio: np.ndarray) -> Prediction:
         return Prediction(
@@ -502,9 +512,7 @@ def test_registered_chord_only_manifest_keeps_shared_contract(
         [_row(task="chord", label="C_major", sample_id="chord")],
     )
     registry = EvaluatorRegistry()
-    registry.register(
-        "chord", "piano", lambda sample_rate: _ChordEvaluator()
-    )
+    registry.register("chord", "piano", lambda sample_rate: _ChordEvaluator())
 
     summary = evaluate_manifest(
         manifest,
@@ -515,12 +523,56 @@ def test_registered_chord_only_manifest_keeps_shared_contract(
 
     assert summary["algorithm_identifier"] == "test-chord-v1"
     assert summary["evaluated_labels"] == ["C_major"]
+    assert (
+        summary["metrics_by_chord_quality"]["major"]["synthetic"]["note_accuracy"]
+        == 1.0
+    )
     with (tmp_path / "results" / "predictions.csv").open(
         encoding="utf-8", newline=""
     ) as handle:
         prediction = next(csv.DictReader(handle))
     assert prediction["expected_midi"] == ""
     assert prediction["error_stage"] == ""
+
+
+def test_chord_quality_metrics_group_by_expected_not_predicted_label(
+    tmp_path: Path,
+) -> None:
+    for name in ("major.wav", "minor.wav"):
+        _write_wav(tmp_path / name, sample_rate=16000)
+    manifest = tmp_path / "manifest.csv"
+    _write_manifest(
+        manifest,
+        [
+            _row(
+                task="chord",
+                label="C_major",
+                sample_id="major",
+                group_id="major",
+                audio_path="major.wav",
+            ),
+            _row(
+                task="chord",
+                label="C_minor",
+                sample_id="minor",
+                group_id="minor",
+                audio_path="minor.wav",
+            ),
+        ],
+    )
+    registry = EvaluatorRegistry()
+    registry.register("chord", "piano", lambda sample_rate: _ChordEvaluator())
+
+    summary = evaluate_manifest(
+        manifest,
+        "test",
+        tmp_path / "quality-results",
+        registry=registry,
+    )
+
+    quality = summary["metrics_by_chord_quality"]
+    assert quality["major"]["synthetic"]["note_accuracy"] == 1.0
+    assert quality["minor"]["synthetic"]["note_accuracy"] == 0.0
 
 
 def test_runner_separates_source_split_and_register_metrics(
@@ -585,9 +637,8 @@ def test_runner_separates_source_split_and_register_metrics(
     assert summary["note_accuracy"] is None
     assert summary["aggregate_metrics_source_kind"] is None
     assert summary["aggregate_metrics_suppressed_reason"]
-    assert summary["metrics_by_register"]["high"]["real"][
-        "recognition_coverage"
-    ] == 0.0
+    assert summary["metrics_by_register"]["high"]["real"]["recognition_coverage"] == 0.0
+    assert summary["metrics_by_chord_quality"] is None
     assert set(path.name for path in output.iterdir()) == set(GENERATED_RESULT_FILES)
 
 
@@ -613,10 +664,7 @@ def test_runner_refuses_existing_output_and_overwrite_preserves_unknown_files(
 
 def _seed_prior_results(output: Path) -> dict[str, bytes]:
     output.mkdir()
-    prior = {
-        name: f"prior-{name}".encode("utf-8")
-        for name in GENERATED_RESULT_FILES
-    }
+    prior = {name: f"prior-{name}".encode("utf-8") for name in GENERATED_RESULT_FILES}
     for name, content in prior.items():
         (output / name).write_bytes(content)
     (output / "keep.txt").write_text("caller-owned", encoding="utf-8")
@@ -651,9 +699,7 @@ def test_overwrite_serialization_failure_preserves_prior_complete_set(
     def fail_serialization(*args: object, **kwargs: object) -> dict[str, bytes]:
         raise RuntimeError("injected serialization failure")
 
-    monkeypatch.setattr(
-        runner_module, "_serialize_artifacts", fail_serialization
-    )
+    monkeypatch.setattr(runner_module, "_serialize_artifacts", fail_serialization)
 
     with pytest.raises(RuntimeError, match="serialization failure"):
         evaluate_manifest(manifest, "test", output, overwrite=True)
@@ -700,9 +746,7 @@ def test_overwrite_failure_after_one_replacement_rolls_back_prior_set(
                 raise OSError("injected replace failure")
         real_replace(source, destination)
 
-    monkeypatch.setattr(
-        runner_module, "_atomic_replace", fail_second_new_replacement
-    )
+    monkeypatch.setattr(runner_module, "_atomic_replace", fail_second_new_replacement)
 
     with pytest.raises(OSError, match="replace failure"):
         evaluate_manifest(manifest, "test", output, overwrite=True)
@@ -765,9 +809,7 @@ def test_rollback_restore_failure_preserves_recoverable_backup_path(
     def fail_restore(source: Path, destination: Path) -> None:
         raise OSError("injected restore failure")
 
-    monkeypatch.setattr(
-        runner_module, "_atomic_replace", fail_second_new_replacement
-    )
+    monkeypatch.setattr(runner_module, "_atomic_replace", fail_second_new_replacement)
     monkeypatch.setattr(runner_module, "_restore_backup", fail_restore)
 
     with pytest.raises(
@@ -871,9 +913,7 @@ def test_load_failure_timing_is_null_and_excluded_from_p95(
 
     summary = evaluate_manifest(manifest, "test", output)
 
-    with (output / "predictions.csv").open(
-        encoding="utf-8", newline=""
-    ) as handle:
+    with (output / "predictions.csv").open(encoding="utf-8", newline="") as handle:
         predictions = {row["sample_id"]: row for row in csv.DictReader(handle)}
     assert predictions["bad"]["processing_time_ms"] == ""
     assert predictions["bad"]["error_stage"] == "audio_load"
@@ -900,18 +940,16 @@ def test_all_load_failures_produce_null_p95(
     monkeypatch.setattr(
         runner_module,
         "load_audio",
-        lambda *args, **kwargs: (_ for _ in ()).throw(
-            AudioLoadError("all failed")
-        ),
+        lambda *args, **kwargs: (_ for _ in ()).throw(AudioLoadError("all failed")),
     )
 
     summary = evaluate_manifest(manifest, "test", tmp_path / "results")
 
     assert summary["sample_counts"]["errors"] == 2
     assert summary["p95_processing_time_ms"] is None
-    assert summary["metrics_by_source_kind"]["synthetic"][
-        "p95_processing_time_ms"
-    ] is None
+    assert (
+        summary["metrics_by_source_kind"]["synthetic"]["p95_processing_time_ms"] is None
+    )
 
 
 def test_manifest_digest_uses_immutable_bytes_captured_before_prediction(
@@ -1021,6 +1059,7 @@ def test_synthetic_generator_and_cli_end_to_end(tmp_path: Path) -> None:
     assert summary["sample_counts"]["all"] >= 6
     assert set(summary["metrics_by_source_kind"]) == {"synthetic"}
     assert summary["aggregate_metrics_source_kind"] == "synthetic"
-    assert summary["note_accuracy"] == summary["metrics_by_source_kind"][
-        "synthetic"
-    ]["note_accuracy"]
+    assert (
+        summary["note_accuracy"]
+        == summary["metrics_by_source_kind"]["synthetic"]["note_accuracy"]
+    )

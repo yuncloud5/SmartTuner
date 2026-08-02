@@ -94,17 +94,13 @@ def _validated_output_path(output_path: str | Path) -> Path:
 def _validate_known_targets(output: Path) -> None:
     for name in GENERATED_RESULT_FILES:
         generated = output / name
-        if generated.is_symlink() or (
-            generated.exists() and not generated.is_file()
-        ):
+        if generated.is_symlink() or (generated.exists() and not generated.is_file()):
             raise ValueError(
                 f"refusing to replace non-regular generated path: {generated}"
             )
 
 
-def _plan_output_directory(
-    output_path: str | Path, overwrite: bool
-) -> _OutputPlan:
+def _plan_output_directory(output_path: str | Path, overwrite: bool) -> _OutputPlan:
     output = _validated_output_path(output_path)
     existed = output.exists()
     if existed and not output.is_dir():
@@ -140,9 +136,7 @@ def _sample_error_prediction(
 ) -> Prediction:
     from app.music.note_converter import note_name_to_midi
 
-    expected_midi = (
-        note_name_to_midi(row.label) if row.task == "single_note" else None
-    )
+    expected_midi = note_name_to_midi(row.label) if row.task == "single_note" else None
     return Prediction(
         expected_label=row.label,
         expected_midi=expected_midi,
@@ -187,6 +181,31 @@ def _metrics_by_evidence(
     }
 
 
+def _metrics_by_chord_quality(
+    prediction_rows: list[dict[str, Any]],
+) -> dict[str, dict[str, dict[str, Any]]]:
+    """Keep major/minor accuracy separated inside each evidence source.
+
+    Grouping uses the expected label, never the prediction.  Otherwise a major
+    chord misclassified as minor would silently migrate into the wrong
+    denominator and make both quality-specific accuracies look better.
+    """
+    quality_groups: dict[str, dict[str, list[dict[str, Any]]]] = {}
+    for record in prediction_rows:
+        expected = str(record["expected_label"])
+        quality = "major" if expected.endswith("_major") else "minor"
+        quality_groups.setdefault(quality, {}).setdefault(
+            str(record["source_kind"]), []
+        ).append(record)
+    return {
+        quality: {
+            source_kind: classification_metrics(records)
+            for source_kind, records in sorted(source_groups.items())
+        }
+        for quality, source_groups in sorted(quality_groups.items())
+    }
+
+
 def _serialize_predictions(
     prediction_rows: list[dict[str, Any]],
 ) -> bytes:
@@ -217,9 +236,7 @@ def _serialize_confusion_matrix(
         {str(record["source_kind"]) for record in prediction_rows}
     ):
         source_records = [
-            record
-            for record in prediction_rows
-            if record["source_kind"] == source_kind
+            record for record in prediction_rows if record["source_kind"] == source_kind
         ]
         for expected_label in sorted(
             {str(record["expected_label"]) for record in source_records}
@@ -234,9 +251,7 @@ def _serialize_confusion_matrix(
                 if record["expected_label"] != expected_label:
                     continue
                 predicted = str(record["predicted_label"])
-                column = (
-                    predicted if predicted in canonical_labels else "<reject>"
-                )
+                column = predicted if predicted in canonical_labels else "<reject>"
                 matrix_row[column] += 1
             writer.writerow(matrix_row)
     return buffer.getvalue().encode("utf-8")
@@ -314,13 +329,9 @@ def _publish_artifacts(
     created_output = False
     token = uuid.uuid4().hex
     temporary = {
-        name: output / f".{name}.tmp-{token}"
-        for name in GENERATED_RESULT_FILES
+        name: output / f".{name}.tmp-{token}" for name in GENERATED_RESULT_FILES
     }
-    backups = {
-        name: output / f".{name}.bak-{token}"
-        for name in GENERATED_RESULT_FILES
-    }
+    backups = {name: output / f".{name}.bak-{token}" for name in GENERATED_RESULT_FILES}
     backed_up: list[str] = []
     attempted: list[str] = []
 
@@ -370,9 +381,7 @@ def _publish_artifacts(
                 except OSError as error:
                     preserved_backups.add(name)
                     rollback_errors.append(
-                        OSError(
-                            f"failed to restore backup {backups[name]}: {error}"
-                        )
+                        OSError(f"failed to restore backup {backups[name]}: {error}")
                     )
             else:
                 _remove_owned_file(output / name, rollback_errors)
@@ -417,9 +426,7 @@ def evaluate_manifest(
     if not selected_rows:
         raise ValueError(f"manifest has no rows for split {split!r}")
 
-    evaluator_pairs = sorted(
-        {(row.task, row.instrument) for row in selected_rows}
-    )
+    evaluator_pairs = sorted({(row.task, row.instrument) for row in selected_rows})
     if len(evaluator_pairs) != 1:
         formatted = ", ".join(
             f"{task}/{instrument}" for task, instrument in evaluator_pairs
@@ -489,9 +496,7 @@ def evaluate_manifest(
         if homogeneous_source_kind is not None
         else {name: None for name in aggregate_metric_names}
     )
-    all_labels = sorted(
-        {str(record["expected_label"]) for record in prediction_rows}
-    )
+    all_labels = sorted({str(record["expected_label"]) for record in prediction_rows})
     summary: dict[str, Any] = {
         "schema_version": MANIFEST_SCHEMA_VERSION,
         "algorithm_identifier": evaluator.algorithm_identifier,
@@ -502,19 +507,16 @@ def evaluate_manifest(
             "downmix_method": "arithmetic-mean-float64",
             "clip_boundary_method": "nearest-source-sample",
             "resample_method": RESAMPLE_METHOD,
+            "algorithm": getattr(evaluator, "evaluation_config", {}),
         },
         "sample_counts": {
             "all": len(prediction_rows),
-            "recognized": sum(
-                bool(record["recognized"]) for record in prediction_rows
-            ),
+            "recognized": sum(bool(record["recognized"]) for record in prediction_rows),
             "correct": sum(bool(record["correct"]) for record in prediction_rows),
             "rejected": sum(
                 not bool(record["recognized"]) for record in prediction_rows
             ),
-            "errors": sum(
-                bool(record["error_stage"]) for record in prediction_rows
-            ),
+            "errors": sum(bool(record["error_stage"]) for record in prediction_rows),
         },
         "evaluated_labels": all_labels,
         "metric_definitions": {
@@ -543,13 +545,12 @@ def evaluate_manifest(
             if homogeneous_source_kind is not None
             else "selected rows contain multiple source_kind values"
         ),
-        **{
-            name: aggregate_metrics[name] for name in aggregate_metric_names
-        },
+        **{name: aggregate_metrics[name] for name in aggregate_metric_names},
         "metrics_by_source_kind": source_metrics,
         "metrics_by_split": _metrics_by_evidence(prediction_rows, "split"),
-        "metrics_by_register": _metrics_by_evidence(
-            prediction_rows, "register"
+        "metrics_by_register": _metrics_by_evidence(prediction_rows, "register"),
+        "metrics_by_chord_quality": (
+            _metrics_by_chord_quality(prediction_rows) if task == "chord" else None
         ),
     }
     artifacts = _serialize_artifacts(

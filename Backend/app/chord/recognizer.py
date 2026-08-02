@@ -2,12 +2,32 @@
 
 from __future__ import annotations
 
+from typing import Protocol
+
 import numpy as np
 
 from app.audio.preprocess import preprocess
 from app.chord.classifier import ChordTemplateClassifier
 from app.chord.features import StftChromaExtractor
 from app.chord.models import ChordResult, rejected_chord_result
+
+
+class ChordFeatureResult(Protocol):
+    """Minimum feature shape consumed by the shared template classifier."""
+
+    chroma: np.ndarray
+
+
+class ChromaExtractor(Protocol):
+    """Structural interface implemented by both product STFT and Stage 4 CQT."""
+
+    @property
+    def sample_rate(self) -> int: ...
+
+    @property
+    def analysis_window_size(self) -> int: ...
+
+    def extract(self, audio: np.ndarray) -> ChordFeatureResult: ...
 
 
 class ChordRecognizer:
@@ -18,12 +38,23 @@ class ChordRecognizer:
         sample_rate: int = 16000,
         *,
         silence_threshold: float = 1e-3,
-        extractor: StftChromaExtractor | None = None,
+        extractor: ChromaExtractor | None = None,
         classifier: ChordTemplateClassifier | None = None,
     ) -> None:
         if silence_threshold < 0:
             raise ValueError("silence_threshold 不能小于 0")
         self._extractor = extractor or StftChromaExtractor(sample_rate=sample_rate)
+        # Feature extractors are deliberately duck-typed so Stage 4 can compare
+        # STFT and CQT while reusing the exact same energy gate, preprocessing,
+        # classifier, and reject orchestration.  Runtime checks keep failures
+        # local and explicit without coupling product code to experiment types.
+        if not all(
+            hasattr(self._extractor, attribute)
+            for attribute in ("sample_rate", "analysis_window_size", "extract")
+        ):
+            raise TypeError(
+                "extractor must provide sample_rate, analysis_window_size, and extract"
+            )
         if self._extractor.sample_rate != sample_rate:
             raise ValueError("extractor.sample_rate 必须与 recognizer 一致")
         self._classifier = classifier or ChordTemplateClassifier()

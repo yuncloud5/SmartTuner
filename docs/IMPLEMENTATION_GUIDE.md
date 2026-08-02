@@ -7,7 +7,7 @@
 
 它不是一份只讲类名的 API 手册。阅读时请始终沿着一条真实数据流追踪：乐器发声，浏览器取得 PCM，后端识别频率，业务层解释结果，稳定器决定是否展示，前端更新界面。
 
-本文以当前仓库代码为准。当前已实现吉他单音调音、钢琴单音识别、24 类大/小三和弦逐窗分类、三种实时页面、和弦时间稳定化与统一离线评估框架。和弦练习、评分、历史和公开/真实数据量化仍未实现；后文会把现有功能与 Stage 4 之后的建议严格分开。
+本文以当前仓库代码为准。当前已实现吉他单音调音、钢琴单音识别、24 类大/小三和弦逐窗分类、三种实时页面、和弦时间稳定化、统一离线评估框架，以及三套公开数据的固定下载、清单、混淆矩阵、消融实验和失败分析。和弦练习、评分、历史、跨浏览器系统验收与最终论文交付仍未实现；后文会把现有功能、已测失败和 Stage 5 之后的建议严格分开。
 
 相关文档：
 
@@ -180,6 +180,7 @@ YIN 估计一个主频，适合一次只有一个主要基频的输入。和弦�
 7. 阅读 [chord_stabilizer.py](../Backend/app/realtime/chord_stabilizer.py)、[和弦 REST](../Backend/app/api/chord.py)和[和弦 WebSocket](../Backend/app/api/chord_websocket.py)，理解为什么 REST 保持无状态而 WebSocket 才返回 stable。
 8. 前端按 `microphone.ts → types/chord.ts → chord_websocket.ts → stores/chord.ts → Chord.vue` 阅读。
 9. 最后读 `Backend/app/evaluation/`，理解产品结果怎样变成可追溯实验结果。
+10. 再按 `fetch_* → prepare_*_manifest → evaluate_* → summarize_*` 阅读 Stage 4，理解公开文件怎样变成论文图表，以及为什么失败结果不能被后验调参覆盖。
 
 仓库目录中的职责如下：
 
@@ -982,6 +983,103 @@ confusion_matrix.csv
 - 跨浏览器延迟；
 - 钢琴实机验收通过。
 
+### 6.8 Stage 4 公开数据与实验功能怎样写
+
+实现文件分五层：
+
+| 层 | 文件 | 编写逻辑 |
+| --- | --- | --- |
+| 固定来源 | `fetch_guitarset.py`、`fetch_isolated_guitar_chords.py`、`fetch_iowa_piano.py`、`iowa_piano_samples.py` | 把 URL、版本、长度和校验和写成代码契约；HTTP 200 不是完成条件 |
+| 标签与切分 | `prepare_*_manifest.py` | 只做来源标签到产品规范标签的映射，并在看预测前固定 clip 和 split |
+| 锁定评估器 | [cqt_chord.py](../Backend/app/evaluation/cqt_chord.py) | 把开发集锁定的 CQT 特征接到共享 `ChordRecognizer`，不修改产品实时 STFT |
+| 后验实验 | `run_stage4_experiments.py` | 比较窗口、白噪声、合成/真实、hop、稳定化抖动和后端稳态片段延迟 |
+| 交付汇总 | `summarize_stage4_results.py`、`summarize_stage4_piano.py` | 从 raw 生成逐类/分组 CSV、失败表和 PNG，不重新运行分类器 |
+
+完整命令与数字见 [Stage 4 实验报告](experiments/stage4/STAGE4_REPORT.md)。理解实现时，先沿下面的数据流阅读：
+
+```mermaid
+flowchart LR
+    A["固定官方/版本化来源"] --> B["下载到 Git 忽略目录"]
+    B --> C["长度 + hash 校验"]
+    C --> D["安全解压或 AIFF→FLAC"]
+    D --> E["固定标签、clip、group、split"]
+    E --> F["manifest SHA-256"]
+    F --> G["产品 YIN / 锁定 CQT / 产品 STFT"]
+    G --> H["predictions + summary + confusion"]
+    H --> I["只读汇总与绘图"]
+```
+
+#### 为什么下载器也是实验代码
+
+公开网页可能仍能打开，但压缩包内容、Git LFS 对象或重定向可能变化。三个下载器采用不同的固定方式：
+
+- GuitarSet 固定 Zenodo record、归档长度和 MD5，并在解压前拒绝绝对路径、`..` 和符号链接；
+- Isolated 固定 Git commit，只下载 upstream Test 的 144 个 24 类 WAV，逐个校验 LFS SHA-256 和长度；
+- Iowa 固定 33 个 AIFF 的文件名、音名、力度、长度和 SHA-256，再转为 PCM-16 FLAC，因为统一清单只接受 WAV/FLAC。
+
+源音频、压缩包、缓存和临时 result 被 `.gitignore` 排除。仓库跟踪数据元信息和清单，是为了让审阅者知道`跑的是哪批数据`；跟踪 raw 结果副本和图表，是为了让论文数字可复核；不跟踪公开音频，是为了控制仓库体积并避免把许可证误解为必须再分发。
+
+#### GuitarSet 标签为什么不能直接拿 intended chord
+
+GuitarSet 的谱面目标和实际演奏标注可能不同，实际标注还包含 6/7/9/11/13、转位、sus、power、aug 或省略三度。清单生成器采用以下规则：
+
+1. 只选 comping recording；
+2. 谱面目标先限定到 24 类根音 + major/minor；
+3. 实际演奏标注必须保留相同根音和大小三度家族；
+4. 扩展音和转位可归约，sus/power/aug/缺三度/无法解析/家族冲突排除；
+5. 每个合格事件取中点 768 ms；演奏者 `00-01` 只进 development，`02-05` 只进 test。
+
+这样避免把`谱面写 C major、实际弹了别的结构`强行当成模型错误，也避免同一演奏者同时调参和测试。代价是片段来自连续伴奏，中点仍可能包含前后和弦残留；这正是它比隔离单和弦更难、也更有泛化价值的原因。
+
+#### 为什么 CQT 评估器不直接替换产品
+
+Stage 4 开发集表明 768 ms、36 bins/octave 的 CQT 均值特征适合离线稳态准确率，但 768 ms 已超过 500 ms 目标。若直接替换实时 STFT，离线分数会改善，产品延迟却在设计上必然失败。
+
+[recognizer.py](../Backend/app/chord/recognizer.py) 因此定义结构协议 `ChromaExtractor`：提取器只需提供 `sample_rate`、`analysis_window_size` 和返回含 `chroma` 的 `extract()`。产品 `StftChromaExtractor` 与实验 `Stage4CqtChromaExtractor` 都满足协议，二者继续复用同一 RMS 门限、预处理、模板分类器和拒识逻辑。评估摘要写出算法标识与全部参数，防止把 CQT 分数贴到 STFT 页面上。
+
+CQT 的锁参顺序是：
+
+```text
+GuitarSet development performers 00-01
+  → 比较特征/聚合/窗口
+  → 固定 16 kHz、C2、5 octaves、36 bins/octave、mean
+  → 固定 0.575/0/0.35/0.45 门限
+  → GuitarSet 02-05 和外部 Isolated Test 各执行一次
+```
+
+看到 test 汇总后，任何窗口或门限比较都属于后验消融。即使后验结果更好，也不能回写为`同一独立测试上的新最优`；必须换新的 holdout。
+
+#### 后端稳态延迟怎样计算
+
+`run_stage4_experiments.py` 对每条 768 ms 真实隔离片段，从产品 STFT 的第一个完整 4096-sample 窗开始，按 hop 512/1024/2048 逐步推进。每一步都调用产品 `ChordRecognizer` 和连接级 `ChordStabilizer`，记录：
+
+- 第一次产生任意 stable 的音频时间；
+- 第一次 stable 且标签正确的音频时间；
+- 最终 stable 标签；
+- 每次 recognizer + stabilizer 的 CPU 时间；
+- raw 与 stabilized 的可见标签相邻变化率。
+
+三票最少证据时间是：
+
+```text
+(analysis_window_size + 2 × hop) / sample_rate
+```
+
+但观测 P95 会更长，因为前几窗可能拒识或投票不一致。当前最低首次 stable P95 是 656 ms，说明 CPU 约 3 ms 不是主要瓶颈，`等待足够有效证据`才是瓶颈。计时起点已经是后端内存里的稳态片段，所以它不包含声卡、浏览器、WebSocket 和 paint，不能叫端到端延迟。
+
+#### Iowa 失败为什么仍然是有价值的实现结果
+
+Iowa 选择器在看预测前固定每个文件 `offset=0.150 s, duration=0.512 s`，目的是防止按结果挑片段。但源文件的前导空白不一致，A0 的起音约到 4 秒才出现，弱力度高音还可能低于产品 RMS 门限。于是首次 33 条只有 `48.48%` accuracy。
+
+正确处理不是删失败样本或移动到最好 offset 后仍叫 test，而是：
+
+1. 保留第一次 raw 和清单 SHA；
+2. 把起音对齐、弱音门限和高音次谐波写成失败原因；
+3. 将这 33 条降为下一轮开发诊断集；
+4. 锁定修复后使用未看过的 Iowa 文件或另一钢琴做新 test。
+
+这体现了评估功能与产品功能的区别：评估代码的任务不是让数字好看，而是阻止错误证据被包装成通过。
+
 ## 7. 自动测试怎样对应实现
 
 ### 7.1 后端测试分层
@@ -1000,6 +1098,12 @@ confusion_matrix.csv
 | `test_chord_stabilizer.py` | 5 窗投票、置信门限、切换滞回、拒识/静音清屏与间隔重置 | 分类标签本身正确 |
 | `test_chord_api.py` | 和弦 REST、稳定 WS、连接隔离、文本/非法/非有限输入和固定 hop | 浏览器与真实乐器 |
 | `test_evaluation.py` | 清单、指标、注册、回滚和 CLI | public/real 数据表现 |
+| `test_guitarset_dataset.py` | GuitarSet 标签归约、演奏者隔离、归档安全和元信息 | 远端永久可用或模型准确 |
+| `test_isolated_guitar_chords_dataset.py` | 固定 Test 文件、24 类均衡和 hash 清单 | 多演奏者/多吉他泛化 |
+| `test_iowa_piano_dataset.py` | 33 文件 pin、力度/音区覆盖、转码后清单 | 钢琴指标通过 |
+| `test_stage4_chord_evaluation.py` | 锁定 CQT 配置、结构协议与 evaluator 输出 | 实时 500 ms |
+| `test_stage4_experiments.py` | 白噪声确定性、合成和弦、抖动分母和输出安全 | 房间噪声或浏览器延迟 |
+| `test_stage4_reporting.py` / `test_stage4_piano_reporting.py` | 汇总公式、空失败表、直接 CLI 和输出目录安全 | raw 本身正确 |
 | `test_diagnostic_scripts.py` | 诊断脚本导入边界和错误输出 | PyTorch、PortAudio 健康 |
 | `test_live_websocket_smoke.py` | L3 探针的 PCM 形状和响应契约 | 实际端口、浏览器或乐器 |
 
@@ -1212,13 +1316,19 @@ python scripts/list_audio_devices.py
 
 完成标志：后端固定序列、WebSocket 连接隔离、前端快速切换/弱信号/资源清理测试通过；真实端口上的合成 C major 能在 16/48/96 kHz 达到 stable；页面路由和初始渲染在浏览器中无错误。
 
-## 10. Stage 4 之后的功能应该怎样接
+### 里程碑 11：把公开文件变成可复核实验
 
-Stage 3 的时间稳定化与实时和弦页已经实现，具体逻辑见 4.10 和 5.9。本节只描述尚未完成的评估校准、共享会话重构和练习闭环，不能当作当前功能。
+先选有明确许可和稳定版本的来源，把 URL、文件长度、hash、标签映射、group 和 split 固化；再让产品评估器生成 raw，最后由只读汇总脚本生成 CSV 和 PNG。参数只在 development 选择，test 第一次汇总后即视为已查看。
 
-### 10.1 用 Stage 4 数据校准稳定参数
+完成标志：从空数据目录可按命令重新下载并验证；manifest SHA、raw、混淆矩阵、失败案例和图表一致；报告同时保留达标与失败结果，并明确浏览器/实机未覆盖边界。
 
-当前 5 窗、3 票、0.55 置信门限、0.5 秒间隔和连续 3 次清屏是工程基线，不是隔离公开数据上的最优参数。Stage 4 应记录逐窗结果与时间戳，比较至少两组窗口/门限组合：
+## 10. Stage 5 之后的功能应该怎样接
+
+Stage 4 的公开数据、混淆矩阵和后端稳态片段实验已经实现，具体逻辑见 6.8。本节描述如何基于已测失败继续修复，以及尚未完成的共享会话重构和练习闭环，不能当作当前功能。
+
+### 10.1 用 Stage 4 失败数据继续校准
+
+Stage 4 已记录 5 窗 3 票产品稳定器在三组 hop 上的逐窗结果与时间戳。结果证明减抖有效，但首次 stable P95 为 `656.0-755.2 ms`，且 coverage 只有 `0.5764-0.7153`。下一轮不能在已查看的 Isolated/GuitarSet test 上继续挑最优；应另建 development，并至少同时比较窗口、hop、票数、拒识门限和 CQT 384 ms 候选：
 
 ```mermaid
 flowchart LR
@@ -1230,7 +1340,7 @@ flowchart LR
     E --> F["独立测试集一次性评估"]
 ```
 
-参数选择不能只看准确率。过强稳定会减少抖动但增加切换延迟；过弱稳定会更快却产生错误 stable。论文至少同时报告 Macro-F1、错误稳定次数、每分钟标签切换数、首次稳定 P50/P95 和和弦切换 P50/P95。
+参数选择不能只看准确率。过强稳定会减少抖动但增加切换延迟；过弱稳定会更快却产生错误 stable。论文至少同时报告 Macro-F1、coverage、错误稳定次数、可见标签变化率、首次稳定 P50/P95 和和弦切换 P50/P95。锁定后必须用新的外部 holdout，并在 Stage 6 加上浏览器端到端时间戳。
 
 ### 10.2 抽取共享实时会话
 
@@ -1293,12 +1403,15 @@ stateDiagram-v2
 14. Python 依赖没有完成 Python 3.11 空环境锁定验证，可选 PyTorch DLL 问题仍在。
 15. 前端依赖审计和超大 chunk 警告仍未解决。
 16. 现有评估输出目录没有跨进程发布锁。
-17. 仓库没有 public/real 数据集和对应量化结果。
+17. 仓库已有 public 数据元信息、清单和量化结果，但不跟踪下载音频；没有新的私有真实乐器录音集。
 18. 钢琴基础实机识别由用户决定按通过推进，但完整 27 音、20 次启停、环境、音分和延迟表仍未完成，不能补造量化值。
 19. 和弦逐窗算法、REST、稳定 WebSocket、前端页面和评估适配已经实现；练习、评分、历史与真实乐器和弦验收尚未完成。
-20. 和弦 `confidence` 是相似度和候选分差构成的启发值，不是校准概率；阈值也没有在隔离公开开发集上调优。
-21. 和弦固定 A440 色度格，不补偿真实乐器整体偏调；是否增加 tuning compensation 需要 Stage 4 对比实验。
-22. Stage 3 的 24 类、转位、稳定器和运行中网络证据主要来自合成/固定夹具；浏览器只验了路由与渲染，没有申请麦克风。它们不是公开或真实乐器 Macro-F1，也不是端到端稳定显示延迟。
+20. 产品 STFT 的 `confidence` 是相似度和候选分差构成的启发值，不是校准概率；Stage 4 只在开发集锁定了离线 CQT 门限，没有把产品置信度校准成概率。
+21. 和弦固定 A440 色度格，不补偿真实乐器整体偏调；Stage 4 未完成 tuning compensation 对照。
+22. Isolated 单演奏者/单吉他 Macro-F1 `0.9650` 通过，但 GuitarSet 跨演奏者 `0.6102` 失败；任何后续调参都需要新的 holdout。
+23. Iowa 真实钢琴固定 33 条 accuracy `0.4848`、正确样本 MAE `11.30 cents`，当前单音公开指标失败；后验移动切片不能覆盖首次分数。
+24. 产品 STFT + 稳定器的后端稳态片段首次 stable P95 最低 `656.0 ms`，已经失败；浏览器端到端只会增加额外耗时。
+25. Chrome/Edge、真实麦克风、真实和弦、10 分钟连续运行与 UI paint 时间戳尚未执行。用户决定基础钢琴人工验证按通过推进，不会自动补出这些量化证据。
 
 ## 12. 初学者可以动手回答的十个问题
 

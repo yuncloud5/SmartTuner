@@ -29,9 +29,9 @@ def _piano_analysis_window_size(sample_rate: int) -> int:
     minimum_samples = math.ceil(
         PIANO_ANALYSIS_CYCLES * sample_rate / PIANO_LOWEST_FREQUENCY
     )
-    aligned_samples = math.ceil(
-        minimum_samples / PIANO_WINDOW_ALIGNMENT
-    ) * PIANO_WINDOW_ALIGNMENT
+    aligned_samples = (
+        math.ceil(minimum_samples / PIANO_WINDOW_ALIGNMENT) * PIANO_WINDOW_ALIGNMENT
+    )
     return max(PIANO_MINIMUM_WINDOW_SIZE, aligned_samples)
 
 
@@ -63,6 +63,17 @@ class PianoRecognizer:
     def analysis_window_size(self) -> int:
         """Return the sample-rate-aware window required by the piano YIN path."""
         return self._analysis_window_size
+
+    @property
+    def analysis_config(self) -> dict[str, object]:
+        """Return auditable single-note parameters without exposing mutators."""
+        return {
+            **self._tuner.analysis_config,
+            "midi_min": PIANO_LOWEST_MIDI,
+            "midi_max": PIANO_HIGHEST_MIDI,
+            "minimum_analysis_cycles_at_a0": PIANO_ANALYSIS_CYCLES,
+            "window_alignment_samples": PIANO_WINDOW_ALIGNMENT,
+        }
 
     def process(self, audio: np.ndarray) -> Optional[NoteInfo]:
         """Return the nearest in-range piano key or ``None`` for no signal."""

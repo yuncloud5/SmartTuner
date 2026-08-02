@@ -19,14 +19,20 @@ class PianoEvaluator:
     algorithm_identifier = "piano-single-note-product-yin-v1"
     canonical_labels = tuple(midi_to_note_name(midi) for midi in range(21, 109))
 
-    def __init__(
-        self, sample_rate: int = 16000, recognizer: Any | None = None
-    ) -> None:
+    def __init__(self, sample_rate: int = 16000, recognizer: Any | None = None) -> None:
         self._recognizer = (
             recognizer
             if recognizer is not None
             else PianoRecognizer(sample_rate=sample_rate)
         )
+
+    @property
+    def evaluation_config(self) -> dict[str, object]:
+        """Publish product parameters alongside every reproducible run."""
+        config = getattr(self._recognizer, "analysis_config", None)
+        if isinstance(config, dict):
+            return dict(config)
+        return {"recognizer": type(self._recognizer).__name__}
 
     def predict(self, expected_label: str, audio: np.ndarray) -> Prediction:
         expected_midi = note_name_to_midi(expected_label)
