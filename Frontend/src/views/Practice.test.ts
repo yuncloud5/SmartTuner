@@ -16,7 +16,7 @@ const harness = vi.hoisted(() => ({
   microphoneStart: 'resolve' as 'resolve' | 'pending' | 'reject',
   socketConnect: 'resolve' as 'resolve' | 'reject' | 'pending',
   pendingMicrophones: [] as Array<{ resolve: (sampleRate: number) => void }>,
-  pendingSockets: [] as Array<{ resolve: () => void }>,
+  pendingSockets: [] as Array<{ resolve: () => void; reject: (error: Error) => void; settled: boolean }>,
 }))
 
 vi.mock('@/audio/microphone', () => ({
@@ -40,12 +40,23 @@ vi.mock('@/api/chord_websocket', () => ({
     private message: ((data: ChordWebSocketResponse) => void) | null = null
     private error: (() => void) | null = null
     private closeCallback: (() => void) | null = null
+    private pendingConnect: { resolve: () => void; reject: (error: Error) => void; settled: boolean } | null = null
     connect = vi.fn(() => {
       if (harness.socketConnect === 'reject') return Promise.reject(new Error('和弦识别服务连接失败'))
-      if (harness.socketConnect === 'pending') return new Promise<void>((resolve) => harness.pendingSockets.push({ resolve }))
+      if (harness.socketConnect === 'pending') {
+        return new Promise<void>((resolve, reject) => {
+          const pending = {
+            settled: false,
+            resolve: () => { pending.settled = true; resolve() },
+            reject: (error: Error) => { pending.settled = true; reject(error) },
+          }
+          this.pendingConnect = pending
+          harness.pendingSockets.push(pending)
+        })
+      }
       return Promise.resolve()
     })
-    close = vi.fn()
+    close = vi.fn(() => this.pendingConnect?.reject(new Error('和弦识别连接已在建立前关闭')))
     sendAudio = vi.fn()
     onMessage = (callback: (data: ChordWebSocketResponse) => void) => { this.message = callback }
     onError = (callback: () => void) => { this.error = callback }
@@ -127,14 +138,11 @@ describe('Practice view realtime lifecycle', () => {
     await expect((component as () => Promise<unknown>)()).resolves.toBeDefined()
   })
 
-  it('shows presets, local-only privacy boundary, history controls, and a storage warning', async () => {
+  it('shows presets, local-only privacy boundary, and history controls', async () => {
     const wrapper = mountPractice()
     expect(wrapper.text()).toContain('四和弦循环')
     expect(wrapper.text()).toContain('仅保存在此浏览器')
     expect(wrapper.text()).toContain('C → G → Am → F')
-    usePracticeStore().storageWarning = '练习历史读取失败；本次结果仍可在当前页面查看。'
-    await wrapper.vm.$nextTick()
-    expect(wrapper.get('[data-testid="history-warning"]').attributes('role')).toBe('alert')
   })
 
   it('validates backend configuration before requesting a microphone', async () => {
@@ -176,10 +184,46 @@ describe('Practice view realtime lifecycle', () => {
     await wrapper.get('[data-testid="start-practice"]').trigger('click')
     expect(harness.microphones).toHaveLength(1)
     expect(wrapper.get('select').attributes('disabled')).toBeDefined()
+    const store = usePracticeStore()
+    const tickSpy = vi.spyOn(store, 'tick')
     wrapper.unmount()
     harness.pendingMicrophones[0].resolve(48_000)
     await flushPromises()
+    await advance(1_000)
+    // Unmount releases ownership once; the late permission resolution is stopped again so an acquired stream cannot leak.
+    expect(harness.microphones[0].stop).toHaveBeenCalledTimes(2)
     expect(harness.sockets).toHaveLength(0)
+    expect(store.session).toBeNull()
+    expect(tickSpy).not.toHaveBeenCalled()
+  })
+
+  it('settles a pending socket on unmount and isolates its old callbacks from a later mount', async () => {
+    harness.socketConnect = 'pending'
+    const first = mountPractice()
+    await first.get('[data-testid="start-practice"]').trigger('click')
+    await flushPromises()
+    const oldSocket = harness.sockets[0]
+    const oldStore = usePracticeStore()
+    const oldTickSpy = vi.spyOn(oldStore, 'tick')
+
+    first.unmount()
+    await flushPromises()
+    await advance(1_000)
+    expect(oldSocket.close).toHaveBeenCalledOnce()
+    expect(harness.microphones[0].stop).toHaveBeenCalledOnce()
+    expect(harness.pendingSockets[0].settled).toBe(true)
+    expect(oldStore.session).toBeNull()
+    expect(oldTickSpy).not.toHaveBeenCalled()
+
+    harness.socketConnect = 'resolve'
+    const second = mountPractice()
+    await start(second)
+    await advance(3_000)
+    oldSocket.emitError()
+    oldSocket.emitMessage(stable('C_major'))
+    await flushPromises()
+    expect(usePracticeStore().phase).toBe('recognizing')
+    expect(usePracticeStore().session?.correctHitCount).toBe(0)
   })
 
   it('requires three stable windows and 500ms for C → G → Am → F, then renders final detail', async () => {
@@ -212,9 +256,24 @@ describe('Practice view realtime lifecycle', () => {
     await advance(700)
     await advance(15_000)
     expect(wrapper.text()).toContain('超时')
+    const tickSpy = vi.spyOn(usePracticeStore(), 'tick')
     await wrapper.get('[data-testid="stop-practice"]').trigger('click')
     await flushPromises()
+    await advance(1_000)
     expect(usePracticeStore().historyRecords).toHaveLength(0)
+    expect(tickSpy).not.toHaveBeenCalled()
+  })
+
+  it('stops the tick interval after unmounting an active practice', async () => {
+    const wrapper = mountPractice()
+    await start(wrapper)
+    const store = usePracticeStore()
+    const tickSpy = vi.spyOn(store, 'tick')
+    wrapper.unmount()
+    await flushPromises()
+    await advance(1_000)
+    expect(store.session).toBeNull()
+    expect(tickSpy).not.toHaveBeenCalled()
   })
 
   it('releases all resources on completed session and preserves completed results if a retry cannot connect', async () => {
@@ -247,6 +306,27 @@ describe('Practice view realtime lifecycle', () => {
     expect(second.text()).toContain('四和弦循环')
   })
 
+  it('keeps visible history and renders the repository clear failure warning', async () => {
+    const wrapper = mountPractice()
+    await start(wrapper)
+    await advance(3_000)
+    for (const label of ['C_major', 'G_major', 'A_minor', 'F_major']) {
+      await recognizeTarget(0, label)
+      await advance(700)
+    }
+    expect(usePracticeStore().historyRecords).toHaveLength(1)
+    const removeItemSpy = vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
+      throw new Error('storage blocked')
+    })
+    await wrapper.get('.history-title button').trigger('click')
+    await flushPromises()
+    removeItemSpy.mockRestore()
+
+    expect(usePracticeStore().historyRecords).toHaveLength(1)
+    expect(wrapper.text()).toContain('练习历史清空失败')
+    expect(wrapper.get('[data-testid="history-warning"]').attributes('role')).toBe('alert')
+  })
+
   it.each(['microphone', 'socket', 'backend', 'remote-close'] as const)(
     'releases resources after %s failures', async (mode) => {
       if (mode === 'microphone') harness.microphoneStart = 'reject'
@@ -261,6 +341,25 @@ describe('Practice view realtime lifecycle', () => {
       expect(harness.sockets.every((socket) => socket.close.mock.calls.length === 1)).toBe(true)
     },
   )
+
+  it('cleans up an active run after a socket error callback and stops later ticks', async () => {
+    const wrapper = mountPractice()
+    await start(wrapper)
+    await advance(3_000)
+    const store = usePracticeStore()
+    const tickSpy = vi.spyOn(store, 'tick')
+    const tickCallsBeforeError = tickSpy.mock.calls.length
+    harness.sockets[0].emitError()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('和弦练习连接异常')
+    expect(store.phase).toBe('idle')
+    expect(store.historyRecords).toHaveLength(0)
+    expect(harness.sockets[0].close).toHaveBeenCalledOnce()
+    expect(harness.microphones[0].stop).toHaveBeenCalledOnce()
+    await advance(1_000)
+    expect(tickSpy).toHaveBeenCalledTimes(tickCallsBeforeError)
+  })
 
   it('isolates stale socket callbacks from a new session and renders unstable/silence states without false hits', async () => {
     const wrapper = mountPractice()
