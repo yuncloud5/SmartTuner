@@ -3,7 +3,8 @@
     <nav>
       <RouterLink to="/">吉他调音</RouterLink><span>｜</span>
       <RouterLink to="/piano">钢琴单音</RouterLink><span>｜</span>
-      <RouterLink to="/chord">和弦识别</RouterLink>
+      <RouterLink to="/chord">和弦识别</RouterLink><span>｜</span>
+      <RouterLink to="/practice">和弦练习</RouterLink>
     </nav>
     <h1>实时和弦识别</h1>
     <p>当前基线支持十二个根音的大小三和弦，共 24 类。</p>
