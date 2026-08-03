@@ -123,4 +123,23 @@ describe('practice store', () => {
     expect(clearer.historyRecords).toHaveLength(1)
     expect(clearer.storageWarning).toEqual(expect.any(String))
   })
+
+  it('persists and restores fractional performance clock offsets', () => {
+    const store = makeStore('fractional-writer')
+    monotonic = 0.25
+    store.start()
+    monotonic = 3_000.25
+    store.tick()
+    for (let index = 0; index < 4; index += 1) {
+      monotonic += 1_000.5
+      store.skip()
+      monotonic += 700.25
+      store.tick()
+    }
+    expect(store.historyRecords).toHaveLength(1)
+    expect(store.historyRecords[0]?.attempts[0]).toMatchObject({ startedAtOffsetMs: 0, durationMs: 1_000.5 })
+    const restored = makeStore('fractional-reader')
+    restored.loadHistory()
+    expect(restored.historyRecords[0]?.metrics.totalDurationMs).toBe(store.metrics?.totalDurationMs)
+  })
 })

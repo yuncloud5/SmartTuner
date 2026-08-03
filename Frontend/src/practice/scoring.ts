@@ -1,4 +1,9 @@
-import type { PracticeMetrics, PracticeSession, PracticeSuggestion } from './types'
+import type {
+  PracticeMetrics,
+  PracticeScorableAttempt,
+  PracticeSession,
+  PracticeSuggestion,
+} from './types'
 
 function clampPercentage(value: number): number {
   return Math.min(100, Math.max(0, value))
@@ -8,16 +13,16 @@ function percentage(numerator: number, denominator: number): number {
   return denominator === 0 ? 0 : clampPercentage((numerator / denominator) * 100)
 }
 
-export function calculatePracticeMetrics(session: PracticeSession): PracticeMetrics {
-  if (session.phase !== 'exercise_completed') {
-    throw new Error('Practice metrics are only available after exercise_completed')
-  }
-  const successfulTargets = session.attempts.filter((attempt) => attempt.status === 'success').length
-  const timeoutOrSkippedTargets = session.attempts.filter((attempt) => (
+export function calculatePracticeMetricsFromAttempts(
+  attempts: readonly PracticeScorableAttempt[],
+  totalDurationMs: number,
+): PracticeMetrics {
+  const successfulTargets = attempts.filter((attempt) => attempt.status === 'success').length
+  const timeoutOrSkippedTargets = attempts.filter((attempt) => (
     attempt.status === 'timed_out' || attempt.status === 'skipped'
   )).length
-  const totalErrors = session.attempts.reduce((total, attempt) => total + attempt.errorCount, 0)
-  const completionRate = percentage(successfulTargets, session.attempts.length)
+  const totalErrors = attempts.reduce((total, attempt) => total + attempt.errorCount, 0)
+  const completionRate = percentage(successfulTargets, attempts.length)
   const accuracyRate = percentage(successfulTargets, successfulTargets + totalErrors + timeoutOrSkippedTargets)
   const score = Math.round(clampPercentage((completionRate * 0.6) + (accuracyRate * 0.4)))
   return {
@@ -27,8 +32,15 @@ export function calculatePracticeMetrics(session: PracticeSession): PracticeMetr
     successfulTargets,
     timeoutOrSkippedTargets,
     totalErrors,
-    totalDurationMs: session.totalDurationMs,
+    totalDurationMs,
   }
+}
+
+export function calculatePracticeMetrics(session: PracticeSession): PracticeMetrics {
+  if (session.phase !== 'exercise_completed') {
+    throw new Error('Practice metrics are only available after exercise_completed')
+  }
+  return calculatePracticeMetricsFromAttempts(session.attempts, session.totalDurationMs)
 }
 
 function highestCountTarget(

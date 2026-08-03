@@ -58,6 +58,11 @@ export interface PracticeMetrics {
   readonly totalDurationMs: number
 }
 
+export interface PracticeScorableAttempt {
+  readonly status: PracticeTargetStatus
+  readonly errorCount: number
+}
+
 export type PracticeSuggestionCode =
   | 'practice-missed-target'
   | 'practice-error-transition'
@@ -74,6 +79,8 @@ export interface PracticeHistoryAttempt {
   readonly targetIndex: number
   readonly targetLabel: string
   readonly status: Extract<PracticeTargetStatus, 'success' | 'timed_out' | 'skipped'>
+  readonly startedAtOffsetMs: number
+  readonly completedAtOffsetMs: number
   readonly durationMs: number
   readonly errorCount: number
 }

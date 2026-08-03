@@ -60,6 +60,7 @@ function defaultDependencies(): PracticeStoreDependencies {
 function completedRecord(session: PracticeSession, run: ActiveRun, completedAtEpochMs: number): PracticeHistoryRecord {
   const metrics = calculatePracticeMetrics(session)
   const suggestions = buildPracticeSuggestions(session, metrics)
+  const recognizingStartedAtMs = session.recognizingStartedAtMs ?? 0
   return {
     id: run.id,
     preset: { ...session.preset, targets: [...session.preset.targets] },
@@ -70,6 +71,9 @@ function completedRecord(session: PracticeSession, run: ActiveRun, completedAtEp
       targetIndex: attempt.targetIndex,
       targetLabel: attempt.targetLabel,
       status: attempt.status as 'success' | 'timed_out' | 'skipped',
+      // Store only offsets from recognizing start: performance.now() is not a wall-clock identity.
+      startedAtOffsetMs: (attempt.startedAtMs ?? recognizingStartedAtMs) - recognizingStartedAtMs,
+      completedAtOffsetMs: (attempt.completedAtMs ?? recognizingStartedAtMs) - recognizingStartedAtMs,
       durationMs: attempt.durationMs ?? 0,
       errorCount: attempt.errorCount,
     })),
@@ -121,7 +125,7 @@ export function createPracticeStore(deps: PracticeStoreDependencies, storeId = '
       const result = deps.repository.append(completedRecord(current, activeRun, completedAtEpochMs))
       if (result.persisted) {
         historyRecords.value = result.records
-        storageWarning.value = null
+        storageWarning.value = result.warning ?? null
       } else {
         storageWarning.value = result.warning ?? '练习历史未保存。'
       }

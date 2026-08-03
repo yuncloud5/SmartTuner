@@ -25,8 +25,8 @@ function record(id: string, completedAtEpochMs: number, presetId = 'four-chord-l
       timeoutOrSkippedTargets: 1, totalErrors: 0, totalDurationMs: 1_000,
     },
     attempts: [
-      { targetIndex: 0, targetLabel: 'C_major', status: 'success', durationMs: 500, errorCount: 0 },
-      { targetIndex: 1, targetLabel: 'G_major', status: 'skipped', durationMs: 500, errorCount: 0 },
+      { targetIndex: 0, targetLabel: 'C_major', status: 'success', startedAtOffsetMs: 0, completedAtOffsetMs: 500, durationMs: 500, errorCount: 0 },
+      { targetIndex: 1, targetLabel: 'G_major', status: 'skipped', startedAtOffsetMs: 500, completedAtOffsetMs: 1_000, durationMs: 500, errorCount: 0 },
     ],
     suggestions: [{ code: 'practice-missed-target', message: '练习 G_major', targetLabel: 'G_major' }],
   }
@@ -58,16 +58,15 @@ describe('practice history repository', () => {
     expect(repository.append(record('new', 1))).toMatchObject({ persisted: false, warning: expect.any(String) })
   })
 
-  it('filters a single invalid record but repairs it alongside the next valid append', () => {
+  it('repairs a single invalid record alongside the next append even when callers did not load first', () => {
     const storage = new MemoryStorage()
     storage.setItem(PRACTICE_HISTORY_STORAGE_KEY, JSON.stringify({
       version: 1,
       records: [record('valid', 2), { ...record('bad', 3), attempts: [] }],
     }))
     const repository = createPracticeHistoryRepository(storage)
-    expect(repository.load()).toMatchObject({ records: [expect.objectContaining({ id: 'valid' })], warning: expect.any(String) })
     const appended = repository.append(record('new', 4))
-    expect(appended).toMatchObject({ persisted: true })
+    expect(appended).toMatchObject({ persisted: true, warning: expect.any(String) })
     expect(repository.load().records.map((item) => item.id)).toEqual(['new', 'valid'])
   })
 
@@ -81,5 +80,49 @@ describe('practice history repository', () => {
     expect(repository.load()).toMatchObject({ records: [], warning: expect.any(String) })
     expect(repository.append(record('new', 1))).toMatchObject({ persisted: false, warning: expect.any(String) })
     expect(repository.clear()).toMatchObject({ persisted: false, warning: expect.any(String) })
+  })
+
+  it('recomputes all persisted metrics and accepts finite fractional monotonic durations', () => {
+    const storage = new MemoryStorage()
+    const inconsistent = { ...record('inconsistent', 2_000), metrics: {
+      ...record('inconsistent', 2_000).metrics, completionRate: 99,
+    } }
+    storage.setItem(PRACTICE_HISTORY_STORAGE_KEY, JSON.stringify({ version: 1, records: [inconsistent] }))
+    expect(createPracticeHistoryRepository(storage).load()).toMatchObject({ records: [], warning: expect.any(String) })
+
+    const baseFractional = record('fractional', 2_000)
+    const fractional: PracticeHistoryRecord = {
+      ...baseFractional,
+      attempts: [
+        { ...baseFractional.attempts[0], completedAtOffsetMs: 500.25, durationMs: 500.25 },
+        { ...baseFractional.attempts[1], startedAtOffsetMs: 500.25, completedAtOffsetMs: 1_000.5, durationMs: 500.25 },
+      ],
+      metrics: { ...baseFractional.metrics, totalDurationMs: 1_000.5 },
+    }
+    const repository = createPracticeHistoryRepository(storage)
+    expect(repository.append(fractional)).toMatchObject({ persisted: true })
+    expect(repository.load().records[0]?.metrics.totalDurationMs).toBe(1_000.5)
+  })
+
+  it('whitelists loaded records and rewrites recoverable dirty data even for an existing id', () => {
+    const storage = new MemoryStorage()
+    const dirty = {
+      ...record('same-id', 2_000),
+      audio: 'never persist',
+      preset: { ...record('same-id', 2_000).preset, deviceId: 'mic-1' },
+      metrics: { ...record('same-id', 2_000).metrics, pcm: [1, 2] },
+      attempts: record('same-id', 2_000).attempts.map((attempt) => ({ ...attempt, user: 'private' })),
+      suggestions: record('same-id', 2_000).suggestions.map((suggestion) => ({ ...suggestion, identity: 'private' })),
+    }
+    storage.setItem(PRACTICE_HISTORY_STORAGE_KEY, JSON.stringify({ version: 1, records: [dirty], user: 'private' }))
+    const repository = createPracticeHistoryRepository(storage)
+    const loaded = repository.load()
+    expect(loaded).toMatchObject({ warning: expect.any(String) })
+    expect(loaded.records[0]).not.toHaveProperty('audio')
+    expect(loaded.records[0]?.preset).not.toHaveProperty('deviceId')
+    const repaired = repository.append(record('same-id', 2_000))
+    expect(repaired).toMatchObject({ persisted: true, warning: expect.any(String) })
+    expect(storage.getItem(PRACTICE_HISTORY_STORAGE_KEY)).not.toContain('private')
+    expect(storage.getItem(PRACTICE_HISTORY_STORAGE_KEY)).not.toContain('never persist')
   })
 })

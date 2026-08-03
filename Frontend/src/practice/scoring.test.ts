@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { getPracticePreset } from './presets'
-import { calculatePracticeMetrics, buildPracticeSuggestions } from './scoring'
+import { calculatePracticeMetrics, calculatePracticeMetricsFromAttempts, buildPracticeSuggestions } from './scoring'
 import { createPracticeSession, skipCurrentChord, tickPracticeSession } from './session'
 import type { PracticeMetrics, PracticeSession } from './types'
 
@@ -16,6 +16,12 @@ function completedBySkipping(selectedPreset = preset): PracticeSession {
 }
 
 describe('practice scoring and suggestions', () => {
+  it('derives the same persisted metrics from completed attempts and a fractional duration', () => {
+    const session = completedBySkipping()
+    expect(calculatePracticeMetricsFromAttempts(session.attempts, 1_000.5)).toMatchObject({
+      completionRate: 0, accuracyRate: 0, score: 0, timeoutOrSkippedTargets: 4, totalDurationMs: 1_000.5,
+    })
+  })
   it('calculates percentage metrics and rounded weighted score', () => {
     const session = completedBySkipping()
     const metrics = calculatePracticeMetrics(session)

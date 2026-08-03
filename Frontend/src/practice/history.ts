@@ -1,3 +1,4 @@
+import { calculatePracticeMetricsFromAttempts } from './scoring'
 import type {
   PracticeHistoryAttempt,
   PracticeHistoryRecord,
@@ -9,6 +10,7 @@ import type {
 export const PRACTICE_HISTORY_STORAGE_KEY = 'smarttuner.practice.history.v1'
 const HISTORY_VERSION = 1
 const MAX_HISTORY_RECORDS = 50
+const FLOAT_TOLERANCE = 1e-6
 
 export interface StorageLike {
   getItem(key: string): string | null
@@ -41,9 +43,11 @@ export interface PracticeHistoryRepository {
   clear(): PracticeHistoryClearResult
 }
 
+type Parsed<T> = { readonly value: T; readonly cleaned: boolean }
 type ParseResult = {
   readonly records: readonly PracticeHistoryRecord[]
   readonly recoverable: boolean
+  readonly needsRepair: boolean
   readonly warning?: string
 }
 
@@ -51,87 +55,160 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+function hasOnlyKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
+  return Object.keys(value).every((key) => keys.includes(key))
+}
+
 function isNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0
 }
 
-function isNonNegativeInteger(value: unknown): value is number {
+function isSafeNonNegativeInteger(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 }
 
+function isFiniteNonNegative(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0
+}
+
 function isPercentage(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100
+  return isFiniteNonNegative(value) && value <= 100
 }
 
-function isDifficulty(value: unknown): value is PracticePreset['difficulty'] {
-  return value === 'beginner' || value === 'advanced'
+function almostEqual(left: number, right: number): boolean {
+  return Math.abs(left - right) <= FLOAT_TOLERANCE
 }
 
-function isPreset(value: unknown): value is PracticePreset {
-  return isObject(value)
-    && isNonEmptyString(value.id)
-    && isNonEmptyString(value.name)
-    && isDifficulty(value.difficulty)
-    && Array.isArray(value.targets)
-    && value.targets.length > 0
-    && value.targets.every(isNonEmptyString)
+function parsePreset(value: unknown): Parsed<PracticePreset> | null {
+  if (!isObject(value)
+    || !isNonEmptyString(value.id)
+    || !isNonEmptyString(value.name)
+    || (value.difficulty !== 'beginner' && value.difficulty !== 'advanced')
+    || !Array.isArray(value.targets)
+    || value.targets.length === 0
+    || !value.targets.every(isNonEmptyString)) return null
+  return {
+    value: { id: value.id, name: value.name, difficulty: value.difficulty, targets: [...value.targets] },
+    cleaned: !hasOnlyKeys(value, ['id', 'name', 'difficulty', 'targets']),
+  }
 }
 
-function isMetrics(value: unknown): value is PracticeMetrics {
-  return isObject(value)
-    && isPercentage(value.completionRate)
-    && isPercentage(value.accuracyRate)
-    && isPercentage(value.score)
-    && isNonNegativeInteger(value.successfulTargets)
-    && isNonNegativeInteger(value.timeoutOrSkippedTargets)
-    && isNonNegativeInteger(value.totalErrors)
-    && isNonNegativeInteger(value.totalDurationMs)
+function parseMetrics(value: unknown): Parsed<PracticeMetrics> | null {
+  if (!isObject(value)
+    || !isPercentage(value.completionRate)
+    || !isPercentage(value.accuracyRate)
+    || !Number.isSafeInteger(value.score) || !isPercentage(value.score)
+    || !isSafeNonNegativeInteger(value.successfulTargets)
+    || !isSafeNonNegativeInteger(value.timeoutOrSkippedTargets)
+    || !isSafeNonNegativeInteger(value.totalErrors)
+    || !isFiniteNonNegative(value.totalDurationMs)) return null
+  return {
+    value: {
+      completionRate: value.completionRate,
+      accuracyRate: value.accuracyRate,
+      score: value.score,
+      successfulTargets: value.successfulTargets,
+      timeoutOrSkippedTargets: value.timeoutOrSkippedTargets,
+      totalErrors: value.totalErrors,
+      totalDurationMs: value.totalDurationMs,
+    },
+    cleaned: !hasOnlyKeys(value, [
+      'completionRate', 'accuracyRate', 'score', 'successfulTargets',
+      'timeoutOrSkippedTargets', 'totalErrors', 'totalDurationMs',
+    ]),
+  }
 }
 
-function isAttempt(value: unknown, index: number, targetLabel: string): value is PracticeHistoryAttempt {
-  return isObject(value)
-    && value.targetIndex === index
-    && value.targetLabel === targetLabel
-    && (value.status === 'success' || value.status === 'timed_out' || value.status === 'skipped')
-    && isNonNegativeInteger(value.durationMs)
-    && isNonNegativeInteger(value.errorCount)
+function parseAttempt(value: unknown, index: number, targetLabel: string): Parsed<PracticeHistoryAttempt> | null {
+  if (!isObject(value)
+    || value.targetIndex !== index
+    || value.targetLabel !== targetLabel
+    || (value.status !== 'success' && value.status !== 'timed_out' && value.status !== 'skipped')
+    || !isFiniteNonNegative(value.startedAtOffsetMs)
+    || !isFiniteNonNegative(value.completedAtOffsetMs)
+    || !isFiniteNonNegative(value.durationMs)
+    || !isSafeNonNegativeInteger(value.errorCount)
+    || value.completedAtOffsetMs + FLOAT_TOLERANCE < value.startedAtOffsetMs
+    || !almostEqual(value.durationMs, value.completedAtOffsetMs - value.startedAtOffsetMs)) return null
+  return {
+    value: {
+      targetIndex: value.targetIndex,
+      targetLabel: value.targetLabel,
+      status: value.status,
+      startedAtOffsetMs: value.startedAtOffsetMs,
+      completedAtOffsetMs: value.completedAtOffsetMs,
+      durationMs: value.durationMs,
+      errorCount: value.errorCount,
+    },
+    cleaned: !hasOnlyKeys(value, [
+      'targetIndex', 'targetLabel', 'status', 'startedAtOffsetMs', 'completedAtOffsetMs', 'durationMs', 'errorCount',
+    ]),
+  }
 }
 
-function isSuggestion(value: unknown): value is PracticeSuggestion {
-  return isObject(value)
-    && (value.code === 'practice-missed-target'
-      || value.code === 'practice-error-transition'
-      || value.code === 'practice-reduce-switch-gap'
-      || value.code === 'practice-increase-difficulty')
-    && isNonEmptyString(value.message)
-    && (value.targetLabel === null || isNonEmptyString(value.targetLabel))
+function parseSuggestion(value: unknown): Parsed<PracticeSuggestion> | null {
+  if (!isObject(value)
+    || (value.code !== 'practice-missed-target'
+      && value.code !== 'practice-error-transition'
+      && value.code !== 'practice-reduce-switch-gap'
+      && value.code !== 'practice-increase-difficulty')
+    || !isNonEmptyString(value.message)
+    || (value.targetLabel !== null && !isNonEmptyString(value.targetLabel))) return null
+  return {
+    value: { code: value.code, message: value.message, targetLabel: value.targetLabel },
+    cleaned: !hasOnlyKeys(value, ['code', 'message', 'targetLabel']),
+  }
 }
 
-function isHistoryRecord(value: unknown): value is PracticeHistoryRecord {
-  if (!isObject(value)) return false
-  const preset = value.preset
-  const attempts = value.attempts
-  if (!isNonEmptyString(value.id)
-    || !isPreset(preset)
-    || !isNonNegativeInteger(value.startedAtEpochMs)
-    || !isNonNegativeInteger(value.completedAtEpochMs)
+function metricsMatch(actual: PracticeMetrics, expected: PracticeMetrics): boolean {
+  return actual.successfulTargets === expected.successfulTargets
+    && actual.timeoutOrSkippedTargets === expected.timeoutOrSkippedTargets
+    && actual.totalErrors === expected.totalErrors
+    && actual.score === expected.score
+    && almostEqual(actual.completionRate, expected.completionRate)
+    && almostEqual(actual.accuracyRate, expected.accuracyRate)
+    && almostEqual(actual.totalDurationMs, expected.totalDurationMs)
+}
+
+function parseRecord(value: unknown): Parsed<PracticeHistoryRecord> | null {
+  if (!isObject(value)
+    || !isNonEmptyString(value.id)
+    || !isSafeNonNegativeInteger(value.startedAtEpochMs)
+    || !isSafeNonNegativeInteger(value.completedAtEpochMs)
     || value.completedAtEpochMs < value.startedAtEpochMs
-    || !isMetrics(value.metrics)
-    || !Array.isArray(attempts)
-    || attempts.length !== preset.targets.length
-    || !attempts.every((attempt, index) => isAttempt(attempt, index, preset.targets[index]))
-    || !Array.isArray(value.suggestions)
-    || !value.suggestions.every(isSuggestion)) return false
-
-  const validatedAttempts = attempts as PracticeHistoryAttempt[]
-  const successfulTargets = validatedAttempts.filter((attempt) => attempt.status === 'success').length
-  const timeoutOrSkippedTargets = validatedAttempts.filter((attempt) => (
-    attempt.status === 'timed_out' || attempt.status === 'skipped'
-  )).length
-  const totalErrors = validatedAttempts.reduce((sum, attempt) => sum + attempt.errorCount, 0)
-  return value.metrics.successfulTargets === successfulTargets
-    && value.metrics.timeoutOrSkippedTargets === timeoutOrSkippedTargets
-    && value.metrics.totalErrors === totalErrors
+    || !Array.isArray(value.attempts)
+    || !Array.isArray(value.suggestions)) return null
+  const preset = parsePreset(value.preset)
+  const metrics = parseMetrics(value.metrics)
+  if (preset === null || metrics === null || value.attempts.length !== preset.value.targets.length) return null
+  const attempts = value.attempts.map((attempt, index) => parseAttempt(attempt, index, preset.value.targets[index]))
+  const suggestions = value.suggestions.map(parseSuggestion)
+  if (attempts.some((attempt) => attempt === null) || suggestions.some((suggestion) => suggestion === null)) return null
+  const canonicalAttempts = attempts as Parsed<PracticeHistoryAttempt>[]
+  const canonicalSuggestions = suggestions as Parsed<PracticeSuggestion>[]
+  if (!almostEqual(canonicalAttempts[0].value.startedAtOffsetMs, 0)
+    || canonicalAttempts.some((attempt, index) => index > 0
+      && attempt.value.startedAtOffsetMs + FLOAT_TOLERANCE < canonicalAttempts[index - 1].value.completedAtOffsetMs)) return null
+  const totalDurationMs = canonicalAttempts[canonicalAttempts.length - 1].value.completedAtOffsetMs
+  const expectedMetrics = calculatePracticeMetricsFromAttempts(
+    canonicalAttempts.map((attempt) => attempt.value), totalDurationMs,
+  )
+  if (!metricsMatch(metrics.value, expectedMetrics)) return null
+  return {
+    value: {
+      id: value.id,
+      preset: preset.value,
+      startedAtEpochMs: value.startedAtEpochMs,
+      completedAtEpochMs: value.completedAtEpochMs,
+      metrics: metrics.value,
+      attempts: canonicalAttempts.map((attempt) => attempt.value),
+      suggestions: canonicalSuggestions.map((suggestion) => suggestion.value),
+    },
+    cleaned: !hasOnlyKeys(value, [
+      'id', 'preset', 'startedAtEpochMs', 'completedAtEpochMs', 'metrics', 'attempts', 'suggestions',
+    ]) || preset.cleaned || metrics.cleaned || canonicalAttempts.some((attempt) => attempt.cleaned)
+      || canonicalSuggestions.some((suggestion) => suggestion.cleaned),
+  }
 }
 
 function sortNewest(records: readonly PracticeHistoryRecord[]): PracticeHistoryRecord[] {
@@ -146,24 +223,31 @@ function sortNewest(records: readonly PracticeHistoryRecord[]): PracticeHistoryR
 }
 
 function parseEnvelope(raw: string | null): ParseResult {
-  if (raw === null) return { records: [], recoverable: true }
+  if (raw === null) return { records: [], recoverable: true, needsRepair: false }
   let parsed: unknown
   try {
     parsed = JSON.parse(raw)
   } catch {
-    return { records: [], recoverable: false, warning: '练习历史数据已损坏，未覆盖原有数据。' }
+    return { records: [], recoverable: false, needsRepair: false, warning: '练习历史数据已损坏，未覆盖原有数据。' }
   }
   if (!isObject(parsed) || parsed.version !== HISTORY_VERSION || !Array.isArray(parsed.records)) {
-    return { records: [], recoverable: false, warning: '练习历史版本无法识别，未覆盖原有数据。' }
+    return { records: [], recoverable: false, needsRepair: false, warning: '练习历史版本无法识别，未覆盖原有数据。' }
   }
-  const valid = parsed.records.filter(isHistoryRecord)
-  const unique = sortNewest(valid)
+  const parsedRecords = parsed.records.map(parseRecord)
+  const validRecords = parsedRecords.filter((record): record is Parsed<PracticeHistoryRecord> => record !== null)
+  const sorted = sortNewest(validRecords.map((record) => record.value))
+  const records = sorted.slice(0, MAX_HISTORY_RECORDS)
+  const orderingChanged = records.some((record, index) => record !== validRecords[index]?.value)
+  const needsRepair = !hasOnlyKeys(parsed, ['version', 'records'])
+    || validRecords.length !== parsed.records.length
+    || validRecords.some((record) => record.cleaned)
+    || orderingChanged
+    || sorted.length > MAX_HISTORY_RECORDS
   return {
-    records: unique.slice(0, MAX_HISTORY_RECORDS),
+    records,
     recoverable: true,
-    warning: valid.length === parsed.records.length && unique.length === valid.length
-      ? undefined
-      : '已忽略一条无效或重复的练习历史记录。',
+    needsRepair,
+    warning: needsRepair ? '已清洗无效、重复或多余字段的练习历史记录。' : undefined,
   }
 }
 
@@ -187,7 +271,7 @@ export function createPracticeHistoryRepository(
     try {
       return parseEnvelope(storage.getItem(key))
     } catch {
-      return { records: [], recoverable: false, warning: storageWarning('读取') }
+      return { records: [], recoverable: false, needsRepair: false, warning: storageWarning('读取') }
     }
   }
 
@@ -198,20 +282,24 @@ export function createPracticeHistoryRepository(
     },
     append(record) {
       const existing = read()
-      if (!isHistoryRecord(record)) {
+      const parsedRecord = parseRecord(record)
+      if (parsedRecord === null) {
         return { records: existing.records, persisted: false, warning: '练习历史记录不完整，未保存。' }
       }
       // Corrupt JSON or an unknown schema is intentionally preserved for recovery/debugging.
       if (!existing.recoverable) {
         return { records: existing.records, persisted: false, warning: existing.warning }
       }
-      if (existing.records.some((item) => item.id === record.id)) {
+      const sameRecordExists = existing.records.some((item) => item.id === parsedRecord.value.id)
+      if (sameRecordExists && !existing.needsRepair) {
         return { records: existing.records, persisted: true, warning: existing.warning }
       }
-      const records = sortNewest([record, ...existing.records]).slice(0, MAX_HISTORY_RECORDS)
+      const records = sortNewest([
+        ...(sameRecordExists ? existing.records : [parsedRecord.value, ...existing.records]),
+      ]).slice(0, MAX_HISTORY_RECORDS)
       try {
         storage.setItem(key, JSON.stringify({ version: HISTORY_VERSION, records }))
-        return { records, persisted: true }
+        return { records, persisted: true, warning: existing.warning }
       } catch {
         return { records: existing.records, persisted: false, warning: storageWarning('保存') }
       }
