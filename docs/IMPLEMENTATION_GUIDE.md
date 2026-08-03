@@ -1176,7 +1176,7 @@ python -m scripts.check_live_websockets --host 127.0.0.1 --port 8000
 脚本先检查健康接口，再向真实 TCP WebSocket 发送浏览器同形状的 `2048` 样本、`float32 little-endian` 合成帧。单音部分严格验证标准调弦 D2、Drop D 的 D2、钢琴 A0 和钢琴 A4：除预期音名/目标外，还检查完整稳定响应字段、JSON 类型、有限数值、`3–5` 个稳定样本、首次稳定结果的 ±4 cents 状态语义，以及频率、目标频率和音分之间一致。C major 探针会一直发送到和弦响应达到 stable，再检查根音、性质、规范标签、前三候选、拒识字段、分析窗口、3–5 票、稳定度和不清屏语义。`2026-08-02` Stage 3 当前实现已在 16/48/96 kHz 的临时 Uvicorn 进程上跑过这五条探针。它没有请求麦克风权限或听取真实乐器，所以只能作为 L3 合成链路证据。
 
 仓库记录的 `305 passed` 是 Stage 0 快照，Stage 1 在加入前端生命周期工作后曾为
-`348 passed`，加入严格 L3 smoke 契约测试后曾为 `404 passed`，采样率感知窗口回归后为 `439 passed`；Stage 2 最终完整回归为 `497 passed, 4 warnings`。Stage 3 完整回归曾为 `522 passed, 4 warnings`；Stage 4 审查修复后为 `580 passed, 6 warnings`，本轮 Stage 5 完整后端回归仍为 `580 passed, 6 warnings`。Stage 4 的前端 `67 passed`、V8 Statements/Lines `91.73%`、Branches `86.71%`、Functions `87.50%` 是历史快照；本轮前端为 `14` 文件、`119 passed`，V8 Statements/Lines `92.52%`、Branches `87.80%`、Functions `91.07%`，生产构建通过，输出独立 Practice chunk `23.36 kB`，主 chunk 仍有 `>500 kB` 警告。Stage 3 又用 Python 标准库 trace 聚焦稳定器和和弦 API 的 27 项测试，得到 `chord_stabilizer.py 99%`、和弦 REST `95%`、和弦 WS `89%`；Stage 4 的 85 项聚焦 trace 得到 `ChordRecognizer 84%`、Stage 4 CQT `93%`、`PianoEvaluator 100%`、`PianoRecognizer 90%`、evaluation runner `93%`。Stage 2 的 `app.chord.* 84%–97%` 是当时分类链口径；当前环境没有 `pytest-cov/coverage.py`，因此不能把不同阶段的 trace 与前端 V8 覆盖率混写。
+`348 passed`，加入严格 L3 smoke 契约测试后曾为 `404 passed`，采样率感知窗口回归后为 `439 passed`；Stage 2 最终完整回归为 `497 passed, 4 warnings`。Stage 3 完整回归曾为 `522 passed, 4 warnings`；Stage 4 审查修复后为 `580 passed, 6 warnings`，本轮 Stage 5 完整后端回归仍为 `580 passed, 6 warnings`。Stage 4 的前端 `67 passed`、V8 Statements/Lines `91.73%`、Branches `86.71%`、Functions `87.50%` 是历史快照；本轮前端为 `14` 文件、`130 passed`，V8 Statements/Lines `92.69%`、Branches `88.14%`、Functions `91.22%`，生产构建通过，输出独立 Practice chunk `24.47 kB`，主 chunk 仍有 `>500 kB` 警告。Stage 3 又用 Python 标准库 trace 聚焦稳定器和和弦 API 的 27 项测试，得到 `chord_stabilizer.py 99%`、和弦 REST `95%`、和弦 WS `89%`；Stage 4 的 85 项聚焦 trace 得到 `ChordRecognizer 84%`、Stage 4 CQT `93%`、`PianoEvaluator 100%`、`PianoRecognizer 90%`、evaluation runner `93%`。Stage 2 的 `app.chord.* 84%–97%` 是当时分类链口径；当前环境没有 `pytest-cov/coverage.py`，因此不能把不同阶段的 trace 与前端 V8 覆盖率混写。
 
 ## 8. 出问题时按数据流调试
 
@@ -1416,17 +1416,17 @@ score = round(0.60 × completion + 0.40 × accuracy)
 
 localStorage key 精确为 `smarttuner.practice.history.v1`，envelope 为 `{ version: 1, records: [...] }`。读取时使用白名单 canonicalizer：只接纳已知字段、有限非负数、规范 attempt 顺序、可复算 metrics 和合法建议；保存时最多保留最新 `50` 条，并按 `completedAtEpochMs` 倒序，查询可按预设过滤或限条。
 
-损坏 JSON、未知版本或不可用存储只返回警告，绝不覆盖原值。version 已知时，一条坏记录、重复 ID、额外字段、排序或上限问题会清洗出有效记录并给 warning；同 ID append 是幂等的，若已有记录还需要修复则会写回 canonical 结果。写入失败不丢失页面上的完成结果，store 保留可显示 warning；未完成时 `stop()` 不写历史。历史只含练习、标签、时间与统计，不含音频、PCM、麦克风设备或身份信息。
+损坏 JSON、未知版本或不可用存储只返回警告，绝不覆盖原值。repository 同时返回 `hasStoredValue`：`getItem()` 的 raw `null` 为 false，任何成功读取的 raw string（包括损坏 JSON 或未知版本）为 true；读取异常不是已知原始值。页面以它而非有效 record 数决定是否启用“清空历史”。store 在 load/append 失败时保留已知的 reset 可用性，只有成功 `clear()` 才清空可见 records 和该标记；clear 失败保留二者并给 warning。version 已知时，一条坏记录、重复 ID、额外字段、排序或上限问题会清洗出有效记录并给 warning；同 ID append 是幂等的，若已有记录还需要修复则会写回 canonical 结果。写入失败不丢失页面上的完成结果，未完成时 `stop()` 不写历史。历史只含练习、标签、时间与统计，不含音频、PCM、麦克风设备或身份信息。
 
 ### 10.5 Pinia 与 Practice.vue 的资源所有权
 
-store 把 `tick`、识别事件和 `skip` 交给纯函数；完成时按 run ID 防重，`persistIfCompleted()` 最多 append 一次。页面先校验后端 URL，再申请麦克风，取得实际 sample rate，建立 `/ws/chord?sample_rate=...`，**连接成功后**才 `store.start()` 和启动 100 ms tick；每个异步音频 chunk 都捕获本次 lifecycle version、麦克风对象和 socket 对象，陈旧回调不可污染新会话。
+store 把 `tick`、识别事件和 `skip` 交给纯函数；`session.finishedAtMs !== null` 是最后目标已结算、总时长冻结的唯一边界，`persistIfSettled()` 按 run ID 立即最多 append 一次，并用 `calculatePracticeMetricsFromAttempts()` 处理此时仍处 `current_chord_completed` 的 attempts。公开结果面板仍等 `exercise_completed` 才显示。页面先校验后端 URL，再申请麦克风，取得实际 sample rate，建立 `/ws/chord?sample_rate=...`，**连接成功后**才 `store.start()` 和启动 100 ms tick；连接期间提供取消，取消仅使 lifecycle 失效并同步摘除资源，不调用尚未 start 的 store，迟到授权会再次 stop。每个异步音频 chunk 都捕获本次 lifecycle version、麦克风对象和 socket 对象，陈旧回调不可污染新会话。
 
-停止、卸载、麦克风失败、连接失败、后端 error 和远端 close 都先摘除 timer/socket/microphone 所有权，再幂等关闭 socket 和麦克风。失败不会伪造完成；若已有完成结果，重试连接失败仍保留该结果与 warning。调试时依次检查：页面是否在安全上下文并有权限 → `VITE_BACKEND_WS_ORIGIN` 是否合规 → WS URL 实际采样率是否等于 `AudioContext` → PCM chunk 是否送出 → 响应是否通过 guard → lifecycle version/对象身份是否过滤 → store phase 和 history warning。
+停止、卸载、麦克风失败、连接失败、后端 error 和远端 close 都先摘除 timer/socket/microphone 所有权，再幂等关闭 socket 和麦克风。最后目标结算则先摘除和关闭音频资源、保留独立 tick 到 700 ms，期间以禁用的“正在结算...”替换开始/停止；显式 close 后的 remote close/error 因 source identity 不再匹配而被忽略。卸载会清除 tick/session，但已结算历史仍可重新加载。失败不会伪造完成；若已有完成结果，重试连接失败仍保留该结果与 warning。调试时依次检查：页面是否在安全上下文并有权限 → `VITE_BACKEND_WS_ORIGIN` 是否合规 → WS URL 实际采样率是否等于 `AudioContext` → PCM chunk 是否送出 → 响应是否通过 guard → lifecycle version/对象身份是否过滤 → store phase 和 history warning。
 
 ### 10.6 测试、改动规则与人工边界
 
-在 `Backend` 执行 `$env:PYTHONPATH='.'; python -m pytest -q`；在 `Frontend` 执行 `npm run test:coverage` 和 `npm run build`。测试分层为：`practice/*.test.ts` 覆盖预设、session、评分、历史；`stores/practice.test.ts` 覆盖协调和一次写入；`views/Practice.test.ts` 覆盖 sample rate、chunk、倒计时、资源释放、pending/重复开始和陈旧回调。修改预设时更新 `presets.ts` 与预设/页面/历史相关测试；修改阈值时只改 `PRACTICE_TIMING` 的来源，并补齐阈值边界、deadline/catch-up 和视图反馈测试，不要在 UI 复制规则。
+在 `Backend` 执行 `$env:PYTHONPATH='.'; python -m pytest -q`；在 `Frontend` 执行 `npm test`、`npm run test:coverage` 和 `npm run build`。测试分层为：`practice/*.test.ts` 覆盖预设、session、评分、历史与 raw-value reset 标记；`stores/practice.test.ts` 覆盖协调、最终结算一次写入、失败 clear 和 reset 后新写入；`Practice.test.ts` 覆盖 sample rate、chunk、倒计时、pending 麦克风/WebSocket 取消与 restart 隔离、最终 699/700 ms 冻结/音频释放/远端 close 隔离、卸载恢复、真实 localStorage reset 和非 live 的高频状态容器。修改预设时更新 `presets.ts` 与预设/页面/历史相关测试；修改阈值时只改 `PRACTICE_TIMING` 的来源，并补齐阈值边界、deadline/catch-up 和视图反馈测试，不要在 UI 复制规则。
 
 这些均是 Vitest/jsdom 和模拟 WebSocket/麦克风证据。它们不能证明真实 Chrome/Edge 的权限、刷新恢复、外放或吉他 C→G→Am→F、实际设备释放或声学准确性；这些仍需 Stage 6 人工记录。此前用户“这部分验证直接认为通过”的结论只归属钢琴基础实机子项，见[钢琴协议](acceptance/PIANO_REAL_INSTRUMENT_ACCEPTANCE.md)及其[B5 观察](acceptance/evidence/2026-08-01-piano-b5-live-observation.md)，不产生 27 音、20 次启停、准确率、音分、延迟或任何 Stage 5 和弦人工通过结论。
 

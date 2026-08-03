@@ -1,5 +1,5 @@
 import { createPinia, setActivePinia } from 'pinia'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPracticeHistoryRepository, type StorageLike } from '@/practice/history'
 import { createPracticeStore } from './practice'
 
@@ -121,7 +121,76 @@ describe('practice store', () => {
     clearer.loadHistory()
     clearer.clearHistory()
     expect(clearer.historyRecords).toHaveLength(1)
+    expect(clearer.hasStoredValue).toBe(true)
     expect(clearer.storageWarning).toEqual(expect.any(String))
+  })
+
+  it('keeps reset availability through corrupt-history load and append failure, then resets and writes a new run', () => {
+    storage.setItem('smarttuner.practice.history.v1', '{bad')
+    const store = makeStore('corrupt-reset-store')
+    store.loadHistory()
+    expect(store).toMatchObject({ historyRecords: [], hasStoredValue: true, storageWarning: expect.any(String) })
+
+    completeBySkipping(store)
+    expect(store.hasStoredValue).toBe(true)
+    expect(store.storageWarning).toEqual(expect.any(String))
+
+    store.clearHistory()
+    expect(store).toMatchObject({ historyRecords: [], hasStoredValue: false, storageWarning: null })
+    expect(storage.getItem('smarttuner.practice.history.v1')).toBeNull()
+
+    store.start()
+    monotonic += 3_000
+    store.tick()
+    for (let index = 0; index < 4; index += 1) {
+      monotonic += 1_000
+      store.skip()
+      if (index < 3) {
+        monotonic += 700
+        store.tick()
+      }
+    }
+    expect(store.historyRecords).toHaveLength(1)
+    expect(store.hasStoredValue).toBe(true)
+  })
+
+  it('persists exactly once at the final-settled boundary before the 700 ms feedback ends', () => {
+    const repository = createPracticeHistoryRepository(storage)
+    const appendSpy = vi.spyOn(repository, 'append')
+    const store = createPracticeStore({
+      repository,
+      monotonicNow: () => monotonic,
+      wallClockNow: () => wallClock,
+      createId: () => `run-${++serial}`,
+    }, 'final-settled-store')()
+
+    store.start()
+    monotonic = 3_000
+    store.tick()
+    for (let index = 0; index < 4; index += 1) {
+      monotonic += 1_000
+      store.skip()
+      if (index < 3) {
+        monotonic += 700
+        store.tick()
+      }
+    }
+
+    expect(store.session).toMatchObject({ phase: 'current_chord_completed', finishedAtMs: monotonic })
+    expect(store.metrics).toBeNull()
+    expect(store.historyRecords).toHaveLength(1)
+    expect(appendSpy).toHaveBeenCalledTimes(1)
+    monotonic += 699
+    store.tick()
+    expect(store.session?.totalDurationMs).toBe(store.historyRecords[0]?.metrics.totalDurationMs)
+    expect(appendSpy).toHaveBeenCalledTimes(1)
+    monotonic += 1
+    store.tick()
+    expect(store.phase).toBe('exercise_completed')
+    expect(appendSpy).toHaveBeenCalledTimes(1)
+
+    store.stop()
+    expect(store).toMatchObject({ session: null, historyRecords: [expect.any(Object)] })
   })
 
   it('persists and restores fractional performance clock offsets', () => {

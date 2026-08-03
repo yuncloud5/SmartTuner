@@ -8,11 +8,12 @@
 
 ## 2. 已实现内容
 
-- `/practice` 是路由懒加载页面；连接成功后才开始 3000 ms 倒计时，实际采样率传给 `/ws/chord`，异步 PCM chunk、pending 启动和旧回调受 lifecycle version/对象身份隔离。
+- `/practice` 是路由懒加载页面；连接成功后才开始 3000 ms 倒计时，实际采样率传给 `/ws/chord`。connecting 时提供“取消连接”，它使 lifecycle 失效并同步摘除麦克风/连接；迟到授权会再次停止流，pending socket 会关闭/settle，取消后可立即重试，旧回调受 lifecycle version/对象身份隔离。
 - 纯领域层有五阶段 `idle`、`countdown`、`recognizing`、`current_chord_completed`、`exercise_completed`。参数：倒计时 3000 ms、3 个连续 stable 命中、保持 500 ms、最大命中间隔 1500 ms、目标 deadline 15000 ms、反馈 700 ms；deadline-first/catch-up，最后反馈不计总时长；连续相同错误段只计一次。
 - 预设严格为 `C_major → G_major → A_minor → F_major`、`G_major → C_major → D_major → G_major`、`A_minor → D_minor → E_major → A_minor`；首版不做转位/八度评分。
 - `completion = success / total × 100`；`accuracy = success / (success + errors + timed_out_or_skipped) × 100`；`score = round(0.60 × completion + 0.40 × accuracy)`，比例限制为 0–100。建议优先遗漏/超时、错误切换、成功平均用时 >8000 ms、提高难度。
-- 历史 key 为 `smarttuner.practice.history.v1`，envelope `version: 1`，最多 50 条、按完成时间倒序、可按预设过滤；白名单 canonicalizer 可修复单条坏记录/重复/排序/额外字段，同 ID append 幂等。损坏 JSON、未知版本或不可用存储不覆盖原值；失败保留当前结果和 warning，未完成 stop 不写入。仅保存标签、时间与统计，不存音频、PCM、设备或身份信息。
+- `session.finishedAtMs !== null` 是最终结算边界：store 立即用 `calculatePracticeMetricsFromAttempts()` 对已结算 attempts 按 run ID 一次落库，公开 result panel 仍在 700 ms 后 `exercise_completed` 才显示；最后总时长在反馈期间冻结。页面结算时立即 detach/close 麦克风和 WebSocket，但保留独立 100 ms tick 到 700 ms，并显示禁用的“正在结算...”；该显式 close 的迟到 remote close/error 会被 source identity 忽略，卸载可清 session/timer 而历史保留。
+- 历史 key 为 `smarttuner.practice.history.v1`，envelope `version: 1`，最多 50 条、按完成时间倒序、可按预设过滤；白名单 canonicalizer 可修复单条坏记录/重复/排序/额外字段，同 ID append 幂等。repository 返回 `hasStoredValue`：成功读取的任意 raw string（包括损坏 JSON、未知版本）均可启用清空，raw `null` 不启用，读取异常不假称已知原值；clear 失败保留 records/reset 状态和 warning，成功清空后新完成 run 可正常写入。仅保存标签、时间与统计，不存音频、PCM、设备或身份信息。
 
 ## 3. 修改文件
 
@@ -42,7 +43,7 @@ git diff --check
 
 | 验收层 | 当前结论 | 证据/范围 |
 | --- | --- | --- |
-| 自动化 | PASS | 后端 `580 passed, 6 warnings`；前端 `14` 文件、`119` 测试通过；Practice 视图 `19/19` |
+| 自动化 | PASS | 后端 `580 passed, 6 warnings`；前端 `14` 文件、`130` 测试通过；Practice 视图 `26/26`，含 reset、pending cancel/restart、final settlement、699/700 ms、unmount 恢复和 a11y |
 | 浏览器流程 | PENDING | 未在真实页面执行 `/practice`、权限、刷新恢复、停止/错误释放或 Chrome/Edge 流程 |
 | 用户人工音频 | PENDING | 未用真实吉他或外放 C→G→Am→F 执行练习；没有本轮声学通过结论 |
 
@@ -53,16 +54,16 @@ git diff --check
 | 项目 | 旧证据 | 本轮权威输出 |
 | --- | --- | --- |
 | 后端完整回归 | Stage 4：`580 passed, 6 warnings` | `580 passed, 6 warnings` |
-| 前端全量 | Stage 5 Task 3：`119/119` | `14` 文件、`119/119` |
-| 总覆盖率 | 旧 Statements/Lines `92.52%` | Statements `92.52%`、Branches `87.80%`、Functions `91.07%`、Lines `92.52%` |
-| Practice.vue | Task 3 证据 | Statements/Lines `99.66%`、Branches `91.86%`、Functions `92.85%` |
-| 生产构建 | Task 3 独立练习 chunk | `Practice-4ee4fc9e.js` `23.36 kB`（gzip `8.45 kB`） |
+| 前端全量 | Stage 5 Task 3：`119/119` | `14` 文件、`130/130` |
+| 总覆盖率 | 旧 Statements/Lines `92.52%` | Statements `92.69%`、Branches `88.14%`、Functions `91.22%`、Lines `92.69%` |
+| Practice.vue | Task 3 证据 | Statements/Lines `99.70%`、Branches `91.36%`、Functions `93.75%` |
+| 生产构建 | Task 3 独立练习 chunk | `Practice-e5b76496.js` `24.47 kB`（gzip `8.70 kB`） |
 
 构建通过，但主 `index-87a477cf.js` 为 `1066.15 kB`（gzip `353.01 kB`），仍触发 Vite `>500 kB` 警告；本轮还显示 npm 有新 major 版本提示。pytest 的 6 个 warning 为 Starlette/httpx 弃用、Paramiko TripleDES/Blowfish 弃用和 librosa `n_fft=1024` 大于 768 样本 fixture。
 
 ## 7. 人工验收需求
 
-在真实 Chrome 和 Edge 分别：确认安全上下文和麦克风权限；启动 `/practice` 并确认连接后才倒计时；用外放或吉他依次演奏 C→G→Am→F；观察错误、不稳定和静音不误计；完成后刷新确认历史恢复；验证停止、连接失败和卸载释放设备/连接；记录浏览器版本、设备和实际现象。未完成前维持 PENDING。
+在真实 Chrome 和 Edge 分别：确认安全上下文和麦克风权限；启动 `/practice` 并确认连接后才倒计时；分别在 pending permission 和 pending WebSocket 时取消并立即重试；用外放或吉他依次演奏 C→G→Am→F；观察错误、不稳定和静音不误计、最后 700 ms 的冻结用时与资源释放；完成后刷新确认历史恢复，并验证损坏本地值可清空后新 run 写入；验证停止、连接失败和卸载释放设备/连接；记录浏览器版本、设备和实际现象。未完成前维持 PENDING。
 
 ## 8. 尚未解决的问题
 

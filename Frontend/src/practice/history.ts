@@ -25,6 +25,8 @@ export interface PracticeHistoryQuery {
 
 export interface PracticeHistoryReadResult {
   readonly records: readonly PracticeHistoryRecord[]
+  /** True only when getItem returned an actual raw string that clear() can remove. */
+  readonly hasStoredValue: boolean
   readonly warning?: string
 }
 
@@ -46,6 +48,7 @@ export interface PracticeHistoryRepository {
 type Parsed<T> = { readonly value: T; readonly cleaned: boolean }
 type ParseResult = {
   readonly records: readonly PracticeHistoryRecord[]
+  readonly hasStoredValue: boolean
   readonly recoverable: boolean
   readonly needsRepair: boolean
   readonly warning?: string
@@ -223,15 +226,15 @@ function sortNewest(records: readonly PracticeHistoryRecord[]): PracticeHistoryR
 }
 
 function parseEnvelope(raw: string | null): ParseResult {
-  if (raw === null) return { records: [], recoverable: true, needsRepair: false }
+  if (raw === null) return { records: [], hasStoredValue: false, recoverable: true, needsRepair: false }
   let parsed: unknown
   try {
     parsed = JSON.parse(raw)
   } catch {
-    return { records: [], recoverable: false, needsRepair: false, warning: '练习历史数据已损坏，未覆盖原有数据。' }
+    return { records: [], hasStoredValue: true, recoverable: false, needsRepair: false, warning: '练习历史数据已损坏，未覆盖原有数据。' }
   }
   if (!isObject(parsed) || parsed.version !== HISTORY_VERSION || !Array.isArray(parsed.records)) {
-    return { records: [], recoverable: false, needsRepair: false, warning: '练习历史版本无法识别，未覆盖原有数据。' }
+    return { records: [], hasStoredValue: true, recoverable: false, needsRepair: false, warning: '练习历史版本无法识别，未覆盖原有数据。' }
   }
   const parsedRecords = parsed.records.map(parseRecord)
   const validRecords = parsedRecords.filter((record): record is Parsed<PracticeHistoryRecord> => record !== null)
@@ -246,6 +249,7 @@ function parseEnvelope(raw: string | null): ParseResult {
     || sorted.length > MAX_HISTORY_RECORDS
   return {
     records,
+    hasStoredValue: true,
     recoverable: true,
     needsRepair,
     warning: needsRepair ? '已清洗无效、重复或多余字段的练习历史记录。' : undefined,
@@ -272,37 +276,38 @@ export function createPracticeHistoryRepository(
     try {
       return parseEnvelope(storage.getItem(key))
     } catch {
-      return { records: [], recoverable: false, needsRepair: false, warning: storageWarning('读取') }
+      // A read exception is not evidence that a raw value exists and is resettable.
+      return { records: [], hasStoredValue: false, recoverable: false, needsRepair: false, warning: storageWarning('读取') }
     }
   }
 
   return {
     load(query) {
       const result = read()
-      return { records: applyQuery(result.records, query), warning: result.warning }
+      return { records: applyQuery(result.records, query), hasStoredValue: result.hasStoredValue, warning: result.warning }
     },
     append(record) {
       const existing = read()
       const parsedRecord = parseRecord(record)
       if (parsedRecord === null) {
-        return { records: existing.records, persisted: false, warning: '练习历史记录不完整，未保存。' }
+        return { records: existing.records, hasStoredValue: existing.hasStoredValue, persisted: false, warning: '练习历史记录不完整，未保存。' }
       }
       // Corrupt JSON or an unknown schema is intentionally preserved for recovery/debugging.
       if (!existing.recoverable) {
-        return { records: existing.records, persisted: false, warning: existing.warning }
+        return { records: existing.records, hasStoredValue: existing.hasStoredValue, persisted: false, warning: existing.warning }
       }
       const sameRecordExists = existing.records.some((item) => item.id === parsedRecord.value.id)
       if (sameRecordExists && !existing.needsRepair) {
-        return { records: existing.records, persisted: true, warning: existing.warning }
+        return { records: existing.records, hasStoredValue: existing.hasStoredValue, persisted: true, warning: existing.warning }
       }
       const records = sortNewest([
         ...(sameRecordExists ? existing.records : [parsedRecord.value, ...existing.records]),
       ]).slice(0, MAX_HISTORY_RECORDS)
       try {
         storage.setItem(key, JSON.stringify({ version: HISTORY_VERSION, records }))
-        return { records, persisted: true, warning: existing.warning }
+        return { records, hasStoredValue: true, persisted: true, warning: existing.warning }
       } catch {
-        return { records: existing.records, persisted: false, warning: storageWarning('保存') }
+        return { records: existing.records, hasStoredValue: existing.hasStoredValue, persisted: false, warning: storageWarning('保存') }
       }
     },
     clear() {

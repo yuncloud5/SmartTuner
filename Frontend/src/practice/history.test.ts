@@ -59,6 +59,30 @@ describe('practice history repository', () => {
     expect(repository.append(record('new', 1))).toMatchObject({ persisted: false, warning: expect.any(String) })
   })
 
+  it('reports whether a raw local value exists so callers can offer a destructive reset', () => {
+    const storage = new MemoryStorage()
+    const repository = createPracticeHistoryRepository(storage)
+    expect(repository.load()).toMatchObject({ records: [], hasStoredValue: false })
+
+    storage.setItem(PRACTICE_HISTORY_STORAGE_KEY, '{bad')
+    expect(repository.load()).toMatchObject({ records: [], hasStoredValue: true, warning: expect.any(String) })
+    expect(repository.append(record('new', 1))).toMatchObject({ persisted: false, hasStoredValue: true })
+
+    storage.setItem(PRACTICE_HISTORY_STORAGE_KEY, JSON.stringify({ version: 2, records: [] }))
+    expect(repository.load()).toMatchObject({ records: [], hasStoredValue: true, warning: expect.any(String) })
+  })
+
+  it('does not present a failed storage read as known resettable raw data', () => {
+    const unavailable: StorageLike = {
+      getItem: () => { throw new Error('SecurityError') },
+      setItem: () => undefined,
+      removeItem: () => undefined,
+    }
+    expect(createPracticeHistoryRepository(unavailable).load()).toMatchObject({
+      records: [], hasStoredValue: false, warning: expect.any(String),
+    })
+  })
+
   it('repairs a single invalid record alongside the next append even when callers did not load first', () => {
     const storage = new MemoryStorage()
     storage.setItem(PRACTICE_HISTORY_STORAGE_KEY, JSON.stringify({

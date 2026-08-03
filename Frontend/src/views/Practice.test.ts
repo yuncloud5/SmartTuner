@@ -112,6 +112,15 @@ async function recognizeTarget(socketIndex: number, label: string): Promise<void
   await flushPromises()
 }
 
+async function completeFourChordLoop(wrapper: VueWrapper): Promise<void> {
+  await start(wrapper)
+  await advance(3_000)
+  for (const [index, label] of ['C_major', 'G_major', 'A_minor', 'F_major'].entries()) {
+    await recognizeTarget(0, label)
+    if (index < 3) await advance(700)
+  }
+}
+
 describe('Practice view realtime lifecycle', () => {
   beforeEach(() => {
     vi.useFakeTimers()
@@ -177,12 +186,60 @@ describe('Practice view realtime lifecycle', () => {
     expect(wrapper.text()).toContain('倒计时')
   })
 
-  it('does not duplicate a pending start and disables preset switching while active', async () => {
+  it('cancels a pending microphone request, stops a late granted stream, and exposes an immediate retry', async () => {
     harness.microphoneStart = 'pending'
     const wrapper = mountPractice()
     await wrapper.get('[data-testid="start-practice"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="cancel-connecting"]').trigger('click')
+    await flushPromises()
+
+    expect(harness.microphones[0].stop).toHaveBeenCalledOnce()
+    expect(usePracticeStore().session).toBeNull()
+    expect(wrapper.find('[data-testid="start-practice"]').exists()).toBe(true)
+
+    harness.microphoneStart = 'resolve'
+    await start(wrapper)
+    harness.pendingMicrophones[0].resolve(48_000)
+    await flushPromises()
+    await advance(3_000)
+    expect(harness.microphones).toHaveLength(2)
+    expect(harness.microphones[0].stop).toHaveBeenCalledTimes(2)
+    expect(usePracticeStore().phase).toBe('recognizing')
+  })
+
+  it('cancels a pending socket, settles it, then isolates its callbacks after an immediate restart', async () => {
+    harness.socketConnect = 'pending'
+    const wrapper = mountPractice()
+    await wrapper.get('[data-testid="start-practice"]').trigger('click')
+    await flushPromises()
+    const oldSocket = harness.sockets[0]
+
+    await wrapper.get('[data-testid="cancel-connecting"]').trigger('click')
+    await flushPromises()
+    expect(oldSocket.close).toHaveBeenCalledOnce()
+    expect(harness.microphones[0].stop).toHaveBeenCalledOnce()
+    expect(harness.pendingSockets[0].settled).toBe(true)
+    expect(usePracticeStore().session).toBeNull()
+
+    harness.socketConnect = 'resolve'
+    await start(wrapper)
+    oldSocket.emitError()
+    oldSocket.emitRemoteClose()
+    oldSocket.emitMessage(stable('C_major'))
+    await flushPromises()
+    expect(harness.sockets).toHaveLength(2)
+    expect(usePracticeStore().phase).toBe('countdown')
+    expect(wrapper.find('.error').exists()).toBe(false)
+  })
+
+  it('replaces a pending start with cancel and disables preset switching while active', async () => {
+    harness.microphoneStart = 'pending'
+    const wrapper = mountPractice()
     await wrapper.get('[data-testid="start-practice"]').trigger('click')
     expect(harness.microphones).toHaveLength(1)
+    expect(wrapper.find('[data-testid="start-practice"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="cancel-connecting"]').text()).toBe('取消连接')
     expect(wrapper.get('select').attributes('disabled')).toBeDefined()
     const store = usePracticeStore()
     const tickSpy = vi.spyOn(store, 'tick')
@@ -245,6 +302,72 @@ describe('Practice view realtime lifecycle', () => {
     expect(wrapper.text()).toContain('练习结束')
     expect(wrapper.text()).toContain('完成率')
     expect(wrapper.text()).toContain('逐和弦明细')
+  })
+
+  it('persists and detaches audio at final settlement while freezing the display through the 700 ms feedback', async () => {
+    const wrapper = mountPractice()
+    await completeFourChordLoop(wrapper)
+    const store = usePracticeStore()
+    const finalStatusText = wrapper.get('.practice-status').text()
+
+    expect(store.session).toMatchObject({ phase: 'current_chord_completed', finishedAtMs: expect.any(Number) })
+    expect(store.historyRecords).toHaveLength(1)
+    expect(JSON.parse(localStorage.getItem('smarttuner.practice.history.v1')!).records).toHaveLength(1)
+    expect(harness.sockets[0].close).toHaveBeenCalledOnce()
+    expect(harness.microphones[0].stop).toHaveBeenCalledOnce()
+    expect(wrapper.get('[data-testid="settling-practice"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[data-testid="start-practice"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="stop-practice"]').exists()).toBe(false)
+
+    harness.sockets[0].emitError()
+    harness.sockets[0].emitRemoteClose()
+    await flushPromises()
+    expect(store.phase).toBe('current_chord_completed')
+    expect(wrapper.find('.error').exists()).toBe(false)
+    await advance(699)
+    expect(wrapper.get('.practice-status').text()).toBe(finalStatusText)
+    expect(store.historyRecords).toHaveLength(1)
+    await advance(1)
+    expect(store.phase).toBe('exercise_completed')
+    expect(store.historyRecords).toHaveLength(1)
+  })
+
+  it('keeps an already-settled history record when the page unmounts during final feedback', async () => {
+    const first = mountPractice()
+    await completeFourChordLoop(first)
+    expect(usePracticeStore().historyRecords).toHaveLength(1)
+    first.unmount()
+    await flushPromises()
+    expect(usePracticeStore().session).toBeNull()
+
+    const second = mountPractice()
+    await flushPromises()
+    expect(usePracticeStore().historyRecords).toHaveLength(1)
+    expect(second.text()).toContain('四和弦循环')
+  })
+
+  it.each([
+    '{bad',
+    JSON.stringify({ version: 2, records: [] }),
+  ])('offers a reset for unrecoverable stored history and lets a new run persist afterwards', async (raw) => {
+    localStorage.setItem('smarttuner.practice.history.v1', raw)
+    const wrapper = mountPractice()
+    await flushPromises()
+    expect(wrapper.get('[data-testid="history-warning"]').text()).toContain('练习历史')
+    expect(wrapper.get('[data-testid="clear-history"]').attributes('disabled')).toBeUndefined()
+    await wrapper.get('[data-testid="clear-history"]').trigger('click')
+    await flushPromises()
+    expect(localStorage.getItem('smarttuner.practice.history.v1')).toBeNull()
+
+    await completeFourChordLoop(wrapper)
+    expect(JSON.parse(localStorage.getItem('smarttuner.practice.history.v1')!).records).toHaveLength(1)
+  })
+
+  it('does not make the 100 ms status container a live region', () => {
+    const wrapper = mountPractice()
+    expect(wrapper.get('.practice-status').attributes('aria-live')).toBeUndefined()
+    expect(wrapper.get('.practice-status').attributes('aria-atomic')).toBeUndefined()
+    expect(wrapper.get('.practice-status h2').attributes('aria-live')).toBe('polite')
   })
 
   it('distinguishes skip from timeout and does not write history when the user stops', async () => {

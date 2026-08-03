@@ -29,8 +29,9 @@ SmartTuner 是一个面向吉他与钢琴学习者的网页端音频分析系统
 - 24 类规范大/小三和弦标签、采样率感知分析窗、STFT 功率谱、12 维色度、等权三和弦模板、余弦相似度候选排序和显式拒识；同一 `ChordRecognizer` 被 REST、WebSocket 与钢琴/吉他和弦评估器复用。
 - `POST /api/chord/analyze` 保持逐窗无状态；`WS /ws/chord` 在相同解释字段之外加入 5 窗投票、3 票稳定门限、置信门限、切换滞回、短拒识保留、持续拒识/静音清屏与连接级状态隔离。
 - Vue 和弦页面显示最后稳定和弦、根音、大小三和弦性质、置信度、当前候选、稳定票数、信号与连接状态；合法 JSON 仍需通过浏览器端运行时协议守卫才能进入 Pinia。
-- `/practice` 懒加载练习页复用 `WS /ws/chord`：三个固定预设、3 秒连接后倒计时、严格目标顺序、稳定命中、逐和弦反馈、可解释评分与确定性建议均在前端完成；没有新增 practice REST/WebSocket API。
-- 练习历史以版本化的浏览器本地记录保存到 `smarttuner.practice.history.v1`：只保存预设、标签、时间与统计，最多 50 条、按完成时间倒序；不保存音频、PCM、设备信息或身份信息。损坏/未知版本不覆盖原数据，单条坏记录可清洗并给出提示。
+- `/practice` 懒加载练习页复用 `WS /ws/chord`：三个固定预设、3 秒连接后倒计时、严格目标顺序、稳定命中、逐和弦反馈、可解释评分与确定性建议均在前端完成；连接中的麦克风或 WebSocket 可取消，旧回调受生命周期和对象身份隔离；没有新增 practice REST/WebSocket API。
+- 最后目标以 `finishedAtMs !== null` 为结算边界：历史立即按已结算 attempts 落库并释放麦克风/WebSocket，700 ms 反馈仍由独立 100 ms tick 显示且总用时冻结；反馈期间不提供开始或停止破坏性操作。
+- 练习历史以版本化的浏览器本地记录保存到 `smarttuner.practice.history.v1`：只保存预设、标签、时间与统计，最多 50 条、按完成时间倒序；不保存音频、PCM、设备信息或身份信息。损坏/未知版本不覆盖原数据，单条坏记录可清洗并给出提示；任何已读取的原始值（包括不可恢复值）都可通过“清空历史”复位，读取异常不会假称存在可清空数据。
 - GuitarSet、Isolated Guitar Chords 和 University of Iowa MIS Piano 的固定版本下载/校验、标签映射、不可变清单、公开样本评估、24 类混淆矩阵、失败案例和图表；原始音频不进入 Git。
 - 开发集锁定的 36 bins/octave CQT 稳态和弦评估器，以及窗口、确定性白噪声、合成/真实、产品 STFT hop、稳定化抖动和后端稳态片段延迟实验。实验标识明确区分离线 CQT 与产品实时 STFT。
 
@@ -345,6 +346,6 @@ npm test
 npm run test:coverage
 ```
 
-本轮 Stage 5 自动化结果：后端 `580 passed, 6 warnings`；前端 `14` 个测试文件、`119` 项测试通过；V8 Statements/Lines `92.52%`、Branches `87.80%`、Functions `91.07%`，其中 `Practice.vue` Statements/Lines `99.66%`、Branches `91.86%`、Functions `92.85%`。构建生成独立 `Practice` JavaScript `23.36 kB`（gzip `8.45 kB`），但主 index `1066.15 kB`（gzip `353.01 kB`）仍触发 `>500 kB` 警告。
+本轮 Stage 5 自动化结果：后端 `580 passed, 6 warnings`；前端 `14` 个测试文件、`130` 项测试通过；V8 Statements/Lines `92.69%`、Branches `88.14%`、Functions `91.22%`，其中 `Practice.vue` Statements/Lines `99.70%`、Branches `91.36%`、Functions `93.75%`。构建生成独立 `Practice` JavaScript `24.47 kB`（gzip `8.70 kB`），但主 index `1066.15 kB`（gzip `353.01 kB`）仍触发 `>500 kB` 警告。
 
 Stage 5 验收详情见 [和弦练习验收报告](docs/acceptance/STAGE5_CHORD_PRACTICE_ACCEPTANCE.md)，从零实现与排障见[实现导读](docs/IMPLEMENTATION_GUIDE.md)。后续优先进行 Stage 6：干净安装、浏览器/设备验收与性能风险治理；Stage 4 暴露的钢琴、跨演奏者和弦和实时 P95 缺陷仍需在新隔离数据上修复并复测。

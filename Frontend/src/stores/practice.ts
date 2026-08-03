@@ -7,7 +7,11 @@ import {
   type StorageLike,
 } from '@/practice/history'
 import { getPracticePreset } from '@/practice/presets'
-import { buildPracticeSuggestions, calculatePracticeMetrics } from '@/practice/scoring'
+import {
+  buildPracticeSuggestions,
+  calculatePracticeMetrics,
+  calculatePracticeMetricsFromAttempts,
+} from '@/practice/scoring'
 import {
   applyPracticeRecognition,
   createPracticeSession,
@@ -58,7 +62,7 @@ function defaultDependencies(): PracticeStoreDependencies {
 }
 
 function completedRecord(session: PracticeSession, run: ActiveRun, completedAtEpochMs: number): PracticeHistoryRecord {
-  const metrics = calculatePracticeMetrics(session)
+  const metrics = calculatePracticeMetricsFromAttempts(session.attempts, session.totalDurationMs)
   const suggestions = buildPracticeSuggestions(session, metrics)
   const recognizingStartedAtMs = session.recognizingStartedAtMs ?? 0
   return {
@@ -86,6 +90,7 @@ export function createPracticeStore(deps: PracticeStoreDependencies, storeId = '
     const selectedPresetId = ref('four-chord-loop')
     const session = ref<PracticeSession | null>(null)
     const historyRecords = ref<readonly PracticeHistoryRecord[]>([])
+    const hasStoredValue = ref(false)
     const storageWarning = ref<string | null>(null)
     let activeRun: ActiveRun | null = null
     let persistAttemptedRunId: string | null = null
@@ -113,9 +118,14 @@ export function createPracticeStore(deps: PracticeStoreDependencies, storeId = '
         : []
     ))
 
-    function persistIfCompleted(): void {
+    function updateStoredValue(hasValue: boolean, warning?: string): void {
+      // A warning with false only means getItem failed; retain previously known reset availability.
+      if (hasValue || warning === undefined) hasStoredValue.value = hasValue
+    }
+
+    function persistIfSettled(): void {
       const current = session.value
-      if (current?.phase !== 'exercise_completed'
+      if (current === null || current.finishedAtMs === null
         || activeRun === null
         || persistAttemptedRunId === activeRun.id) return
       // Domain time is monotonic; epoch time is only for display/history and may move backward.
@@ -123,6 +133,7 @@ export function createPracticeStore(deps: PracticeStoreDependencies, storeId = '
       // Completion callbacks may be repeated by a timer or late recognition event: append once per run.
       persistAttemptedRunId = activeRun.id
       const result = deps.repository.append(completedRecord(current, activeRun, completedAtEpochMs))
+      updateStoredValue(result.hasStoredValue, result.warning)
       if (result.persisted) {
         historyRecords.value = result.records
         storageWarning.value = result.warning ?? null
@@ -151,21 +162,21 @@ export function createPracticeStore(deps: PracticeStoreDependencies, storeId = '
 
     function tick(): void {
       if (session.value !== null) session.value = tickPracticeSession(session.value, deps.monotonicNow())
-      persistIfCompleted()
+      persistIfSettled()
     }
 
     function applyRecognition(event: PracticeRecognitionEvent): void {
       if (session.value !== null) session.value = applyPracticeRecognition(session.value, event, deps.monotonicNow())
-      persistIfCompleted()
+      persistIfSettled()
     }
 
     function skip(): void {
       if (session.value !== null) session.value = skipCurrentChord(session.value, deps.monotonicNow())
-      persistIfCompleted()
+      persistIfSettled()
     }
 
     function stop(): void {
-      if (session.value?.phase === 'exercise_completed') persistIfCompleted()
+      if (session.value?.finishedAtMs !== null) persistIfSettled()
       session.value = null
       activeRun = null
       persistAttemptedRunId = null
@@ -174,6 +185,7 @@ export function createPracticeStore(deps: PracticeStoreDependencies, storeId = '
     function loadHistory(query?: PracticeHistoryQuery): void {
       const result = deps.repository.load(query)
       historyRecords.value = result.records
+      updateStoredValue(result.hasStoredValue, result.warning)
       storageWarning.value = result.warning ?? null
     }
 
@@ -181,6 +193,7 @@ export function createPracticeStore(deps: PracticeStoreDependencies, storeId = '
       const result = deps.repository.clear()
       if (result.persisted) {
         historyRecords.value = []
+        hasStoredValue.value = false
         storageWarning.value = null
       } else {
         storageWarning.value = result.warning ?? '练习历史未清空。'
@@ -197,6 +210,7 @@ export function createPracticeStore(deps: PracticeStoreDependencies, storeId = '
       metrics,
       suggestions,
       historyRecords,
+      hasStoredValue,
       storageWarning,
       selectPreset,
       start,

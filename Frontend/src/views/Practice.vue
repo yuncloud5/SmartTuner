@@ -35,14 +35,24 @@
 
     <section class="practice-controls" aria-label="练习控制">
       <el-button
-        v-if="!connected"
+        v-if="connecting"
+        data-testid="cancel-connecting"
+        type="warning"
+        @click="cancelConnecting"
+      >取消连接</el-button>
+      <el-button
+        v-else-if="isFinalSettlement"
+        data-testid="settling-practice"
+        type="info"
+        disabled
+      >正在结算...</el-button>
+      <el-button
+        v-else-if="!connected"
         data-testid="start-practice"
         type="primary"
-        :loading="connecting"
-        :disabled="connecting"
         @click="start"
       >
-        {{ connecting ? '连接中...' : store.phase === 'exercise_completed' ? '再次练习' : '开始练习' }}
+        {{ store.phase === 'exercise_completed' ? '再次练习' : '开始练习' }}
       </el-button>
       <el-button v-else data-testid="stop-practice" type="danger" @click="stop">停止练习</el-button>
       <el-button
@@ -53,8 +63,8 @@
       >跳过当前和弦</el-button>
     </section>
 
-    <section class="practice-status" aria-live="polite" aria-atomic="true">
-      <h2>{{ phaseText }}</h2>
+    <section class="practice-status">
+      <h2 aria-live="polite" aria-atomic="true">{{ phaseText }}</h2>
       <template v-if="store.session">
         <p v-if="store.phase === 'countdown'">倒计时：{{ countdownSeconds }} 秒</p>
         <p>目标 <span :data-target-label="store.currentTarget ?? ''">{{ chordSymbol(store.currentTarget) }}</span></p>
@@ -73,7 +83,7 @@
             aria-label="目标和弦稳定保持进度"
           />
         </div>
-        <p v-if="store.phase === 'current_chord_completed'" class="feedback">{{ currentFeedback }}</p>
+        <p v-if="store.phase === 'current_chord_completed'" class="feedback" aria-live="polite" aria-atomic="true">{{ currentFeedback }}</p>
       </template>
       <p v-else>待开始</p>
     </section>
@@ -104,7 +114,7 @@
     </section>
 
     <section class="history-panel" aria-labelledby="history-title">
-      <div class="history-title"><h2 id="history-title">最近练习</h2><el-button :disabled="store.historyRecords.length === 0" @click="store.clearHistory">清空历史</el-button></div>
+      <div class="history-title"><h2 id="history-title">最近练习</h2><el-button data-testid="clear-history" :disabled="!store.hasStoredValue" @click="store.clearHistory">清空历史</el-button></div>
       <p v-if="store.historyRecords.length === 0">暂无已完成练习。</p>
       <table v-else>
         <thead><tr><th>预设</th><th>完成率</th><th>准确率</th><th>得分</th><th>总耗时</th></tr></thead>
@@ -143,6 +153,9 @@ let tickTimer: ReturnType<typeof setInterval> | null = null
 let lifecycleVersion = 0
 
 const presetSelectionDisabled = computed(() => connecting.value || (store.session !== null && store.phase !== 'exercise_completed'))
+const isFinalSettlement = computed(() => (
+  store.session?.finishedAtMs !== null && store.phase === 'current_chord_completed'
+))
 const phaseText = computed(() => ({
   idle: '待开始',
   countdown: '倒计时',
@@ -165,6 +178,7 @@ const holdProgressMs = computed(() => {
 const formattedDuration = computed(() => {
   const session = store.session
   if (!session) return formatDuration(0)
+  if (session.finishedAtMs !== null) return formatDuration(session.totalDurationMs)
   if (store.metrics) return formatDuration(store.metrics.totalDurationMs)
   const startedAt = session.recognizingStartedAtMs
   return formatDuration(startedAt === null ? 0 : Math.max(0, session.lastUpdatedAtMs - startedAt))
@@ -200,16 +214,16 @@ function clearTickTimer(): void {
 function tick(version: number): void {
   if (version !== lifecycleVersion) return
   store.tick()
-  if (store.phase === 'exercise_completed') void releaseResources()
+  if (store.phase === 'exercise_completed') void releaseAllResources()
+  else if (store.session?.finishedAtMs !== null) void releaseAudioResources()
 }
 function beginTickTimer(version: number): void {
   clearTickTimer()
   tickTimer = setInterval(() => tick(version), 100)
 }
 
-async function releaseResources(): Promise<void> {
+async function releaseAudioResources(): Promise<void> {
   // Detach ownership before close: an explicit close must not recursively enter remote-close handling.
-  clearTickTimer()
   const currentWebSocket = websocket
   const currentMicrophone = microphone
   websocket = null
@@ -218,6 +232,10 @@ async function releaseResources(): Promise<void> {
   connecting.value = false
   currentWebSocket?.close()
   await currentMicrophone?.stop()
+}
+async function releaseAllResources(): Promise<void> {
+  clearTickTimer()
+  await releaseAudioResources()
 }
 function stopStoreIfActive(): void {
   if (store.session !== null && store.phase !== 'exercise_completed') store.stop()
@@ -228,7 +246,7 @@ async function failSession(message: string, source?: ChordWebSocket): Promise<vo
   lifecycleVersion += 1
   // Stop synchronously before awaiting device shutdown; preserve a prior completed result during retry failure.
   stopStoreIfActive()
-  await releaseResources()
+  await releaseAllResources()
 }
 
 async function start(): Promise<void> {
@@ -256,7 +274,8 @@ async function start(): Promise<void> {
       if (version !== lifecycleVersion || websocket !== currentWebSocket) return
       if ('error' in data) { void failSession(data.error, currentWebSocket); return }
       store.applyRecognition({ recognized: data.recognized, signalState: data.signal_state, label: data.recognized ? data.label : null })
-      if (store.phase === 'exercise_completed') void releaseResources()
+      if (store.phase === 'exercise_completed') void releaseAllResources()
+      else if (store.session?.finishedAtMs !== null) void releaseAudioResources()
     })
     currentWebSocket.onError(() => { void failSession('和弦练习连接异常，请检查后端服务后重试', currentWebSocket) })
     currentWebSocket.onClose(() => { void failSession('和弦练习连接已意外断开，请重新开始练习', currentWebSocket) })
@@ -277,13 +296,27 @@ async function start(): Promise<void> {
 }
 async function stop(): Promise<void> {
   lifecycleVersion += 1
+  clearTickTimer()
   stopStoreIfActive()
-  await releaseResources()
+  await releaseAudioResources()
+}
+async function cancelConnecting(): Promise<void> {
+  if (!connecting.value) return
+  lifecycleVersion += 1
+  error.value = null
+  // store.start() has not happened yet; preserve any older completed result during a cancelled retry.
+  await releaseAudioResources()
 }
 function skip(): void { store.skip() }
 
 onMounted(() => store.loadHistory())
-onUnmounted(() => { void stop() })
+onUnmounted(() => {
+  lifecycleVersion += 1
+  clearTickTimer()
+  // Unmount has no visible result to preserve; a final settlement is already idempotently persisted by stop().
+  if (store.session !== null) store.stop()
+  void releaseAudioResources()
+})
 </script>
 
 <style scoped>
