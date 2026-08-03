@@ -7,7 +7,7 @@
 
 它不是一份只讲类名的 API 手册。阅读时请始终沿着一条真实数据流追踪：乐器发声，浏览器取得 PCM，后端识别频率，业务层解释结果，稳定器决定是否展示，前端更新界面。
 
-本文以当前仓库代码为准。当前已实现吉他单音调音、钢琴单音识别、24 类大/小三和弦逐窗分类、三种实时页面、和弦时间稳定化、统一离线评估框架，以及三套公开数据的固定下载、清单、混淆矩阵、消融实验和失败分析。和弦练习、评分、历史、跨浏览器系统验收与最终论文交付仍未实现；后文会把现有功能、已测失败和 Stage 5 之后的建议严格分开。
+本文以当前仓库代码为准。当前已实现吉他单音调音、钢琴单音识别、24 类大/小三和弦逐窗分类、三种原有实时页面、和弦时间稳定化、统一离线评估框架，以及 Stage 5 的和弦练习、评分、历史和 `/practice` 懒加载页面。Stage 5 的功能实现与自动化验收已通过；真实 Chrome/Edge 流程、麦克风和真实和弦音频验收仍未执行。后文会把已实现、自动化证据、前序用户人工结论与待执行实机验收严格分开。
 
 相关文档：
 
@@ -15,6 +15,7 @@
 - [项目计划](../PROJECT_PLAN.md)：Stage 0 到 Stage 7 的范围与验收条件。
 - [可复现评估契约](../experiments/README.md)：清单、指标和结果文件的精确定义。
 - [钢琴真实乐器验收协议](acceptance/PIANO_REAL_INSTRUMENT_ACCEPTANCE.md)：实机执行步骤与空白记录表。
+- [Stage 5 和弦练习验收报告](acceptance/STAGE5_CHORD_PRACTICE_ACCEPTANCE.md)：本轮自动化证据与明确的人工边界。
 
 ## 1. 先建立一张完整地图
 
@@ -178,9 +179,9 @@ YIN 估计一个主频，适合一次只有一个主要基频的输入。和弦�
 5. [buffer.py](../Backend/app/realtime/buffer.py) 和吉他/钢琴 API：单音实时状态怎样挂到 REST 与 WebSocket。
 6. 按 [models.py](../Backend/app/chord/models.py) → [features.py](../Backend/app/chord/features.py) → [classifier.py](../Backend/app/chord/classifier.py) → [recognizer.py](../Backend/app/chord/recognizer.py) 阅读和弦逐窗链。
 7. 阅读 [chord_stabilizer.py](../Backend/app/realtime/chord_stabilizer.py)、[和弦 REST](../Backend/app/api/chord.py)和[和弦 WebSocket](../Backend/app/api/chord_websocket.py)，理解为什么 REST 保持无状态而 WebSocket 才返回 stable。
-8. 前端按 `microphone.ts → types/chord.ts → chord_websocket.ts → stores/chord.ts → Chord.vue` 阅读。
-9. 最后读 `Backend/app/evaluation/`，理解产品结果怎样变成可追溯实验结果。
-10. 再按 `fetch_* → prepare_*_manifest → evaluate_* → summarize_*` 阅读 Stage 4，理解公开文件怎样变成论文图表，以及为什么失败结果不能被后验调参覆盖。
+8. 前端先按 `microphone.ts → types/chord.ts → chord_websocket.ts → stores/chord.ts → Chord.vue` 阅读实时和弦。
+9. 再按 `practice/types.ts → presets.ts → session.ts → scoring.ts → history.ts → stores/practice.ts → Practice.vue` 阅读 Stage 5；路由 `/practice` 已用动态 `import()` 懒加载，主入口不会同步载入该页。
+10. 最后读 `Backend/app/evaluation/`，再按 `fetch_* → prepare_*_manifest → evaluate_* → summarize_*` 阅读 Stage 4，理解产品结果怎样变成可追溯实验结果，以及为什么失败结果不能被后验调参覆盖。
 
 仓库目录中的职责如下：
 
@@ -578,11 +579,11 @@ WebSocket 主协议是单声道 `float32 little-endian` 二进制。吉他连接
 
 - `/`：吉他调音；
 - `/piano`：钢琴单音；
-- `/chord`：实时和弦识别。
+- `/chord`：实时和弦识别；`/practice`：复用 `/ws/chord` 的和弦练习。
 
 路由使用 history 模式。以后生产部署时，Web 服务器必须把未知前端路径回退到 `index.html`，否则直接刷新 `/piano` 或 `/chord` 会得到 404。
 
-页面目前同步导入。加入和弦页后主 JavaScript chunk 约 1.06 MB，构建会给出超过 500 kB 的警告；新增练习页前应改为路由懒加载或手工分包。
+`/practice` 已用路由动态 `import()` 懒加载，构建会生成独立 Practice chunk；原有主 index chunk 仍超过 500 kB，Vite 警告尚未解决，Stage 6 应评估更细的代码分割。
 
 ### 5.2 浏览器麦克风采集
 
@@ -1138,6 +1139,9 @@ Iowa 选择器在看预测前固定每个文件 `offset=0.150 s, duration=0.512 
 - `Tuner.test.ts`：启动、停止、卸载、旧会话隔离、重复启动、重连窗口的单一活动会话、stable/unstable/silence 和错误清理。
 - `Piano.test.ts`：启动、停止、卸载、授权拒绝/未决、旧会话音频与消息隔离、重复启动、状态转换、连接错误、远端关闭和多键输入边界提示。
 - `Chord.test.ts`：实际采样率、帧转发、稳定和弦切换、弱信号保留/清屏、后端错误、远端关闭、停止、卸载、授权未决/拒绝和重复启动。
+- `practice/*.test.ts`：三个预设、纯状态机的稳定/超时/跳过/错误段、评分建议与 version 1 历史修复。
+- `stores/practice.test.ts`：单次完成写入、停止不写、历史恢复、存储 warning。
+- `Practice.test.ts`：实际采样率、PCM chunk、连接后倒计时、四和弦闭环、pending/重复启动、资源释放和陈旧回调隔离。
 
 这些测试能证明状态机按伪输入工作，不能证明 Chrome/Edge 真实权限、声卡、Web Audio 调度或网络。
 
@@ -1171,7 +1175,7 @@ python -m scripts.check_live_websockets --host 127.0.0.1 --port 8000
 脚本先检查健康接口，再向真实 TCP WebSocket 发送浏览器同形状的 `2048` 样本、`float32 little-endian` 合成帧。单音部分严格验证标准调弦 D2、Drop D 的 D2、钢琴 A0 和钢琴 A4：除预期音名/目标外，还检查完整稳定响应字段、JSON 类型、有限数值、`3–5` 个稳定样本、首次稳定结果的 ±4 cents 状态语义，以及频率、目标频率和音分之间一致。C major 探针会一直发送到和弦响应达到 stable，再检查根音、性质、规范标签、前三候选、拒识字段、分析窗口、3–5 票、稳定度和不清屏语义。`2026-08-02` Stage 3 当前实现已在 16/48/96 kHz 的临时 Uvicorn 进程上跑过这五条探针。它没有请求麦克风权限或听取真实乐器，所以只能作为 L3 合成链路证据。
 
 仓库记录的 `305 passed` 是 Stage 0 快照，Stage 1 在加入前端生命周期工作后曾为
-`348 passed`，加入严格 L3 smoke 契约测试后曾为 `404 passed`，采样率感知窗口回归后为 `439 passed`；Stage 2 最终完整回归为 `497 passed, 4 warnings`。Stage 3 完整回归曾为 `522 passed, 4 warnings`；Stage 4 审查修复后为 `580 passed, 6 warnings`。当前前端为 `67 passed`，V8 Statements/Lines `91.73%`、Branches `86.71%`、Functions `87.50%`，生产构建通过并保留大 chunk 警告。Stage 3 又用 Python 标准库 trace 聚焦稳定器和和弦 API 的 27 项测试，得到 `chord_stabilizer.py 99%`、和弦 REST `95%`、和弦 WS `89%`；Stage 4 的 85 项聚焦 trace 得到 `ChordRecognizer 84%`、Stage 4 CQT `93%`、`PianoEvaluator 100%`、`PianoRecognizer 90%`、evaluation runner `93%`。Stage 2 的 `app.chord.* 84%–97%` 是当时分类链口径；当前环境没有 `pytest-cov/coverage.py`，因此不能把不同阶段的 trace 与前端 V8 覆盖率混写。
+`348 passed`，加入严格 L3 smoke 契约测试后曾为 `404 passed`，采样率感知窗口回归后为 `439 passed`；Stage 2 最终完整回归为 `497 passed, 4 warnings`。Stage 3 完整回归曾为 `522 passed, 4 warnings`；Stage 4 审查修复后为 `580 passed, 6 warnings`，本轮 Stage 5 完整后端回归仍为 `580 passed, 6 warnings`。Stage 4 的前端 `67 passed`、V8 Statements/Lines `91.73%`、Branches `86.71%`、Functions `87.50%` 是历史快照；本轮前端为 `14` 文件、`119 passed`，V8 Statements/Lines `92.52%`、Branches `87.80%`、Functions `91.07%`，生产构建通过，输出独立 Practice chunk `23.36 kB`，主 chunk 仍有 `>500 kB` 警告。Stage 3 又用 Python 标准库 trace 聚焦稳定器和和弦 API 的 27 项测试，得到 `chord_stabilizer.py 99%`、和弦 REST `95%`、和弦 WS `89%`；Stage 4 的 85 项聚焦 trace 得到 `ChordRecognizer 84%`、Stage 4 CQT `93%`、`PianoEvaluator 100%`、`PianoRecognizer 90%`、evaluation runner `93%`。Stage 2 的 `app.chord.* 84%–97%` 是当时分类链口径；当前环境没有 `pytest-cov/coverage.py`，因此不能把不同阶段的 trace 与前端 V8 覆盖率混写。
 
 ## 8. 出问题时按数据流调试
 
@@ -1342,66 +1346,88 @@ python scripts/list_audio_devices.py
 
 完成标志：从空数据目录可按命令重新下载并验证；manifest SHA、raw、混淆矩阵、失败案例和图表一致；报告同时保留达标与失败结果，并明确浏览器/实机未覆盖边界。
 
-## 10. Stage 5 之后的功能应该怎样接
+### 里程碑 12：实现前端和弦练习闭环
 
-Stage 4 的公开数据、混淆矩阵和后端稳态片段实验已经实现，具体逻辑见 6.8。本节描述如何基于已测失败继续修复，以及尚未完成的共享会话重构和练习闭环，不能当作当前功能。
+先写预设和不依赖浏览器的 `session.ts`，用单调时间测试 countdown、命中保持、deadline-first/catch-up、错误段与最终反馈；再写可复算评分和版本化历史；最后由 Pinia 协调，页面只接入真实采样率、连接和资源生命周期。完成标志：全量 Vitest、覆盖率、类型检查和构建通过，Practice 是独立懒加载 chunk；Chrome/Edge 和真实乐器验收仍必须另记为 Stage 6，不能由此里程碑替代。
 
-### 10.1 用 Stage 4 失败数据继续校准
+## 10. 已实现的 Stage 5 和弦练习怎样从零写与调试
 
-Stage 4 已记录 5 窗 3 票产品稳定器在三组 hop 上的逐窗结果与时间戳。结果证明减抖有效，但首次 stable P95 为 `656.0-755.2 ms`，且 coverage 只有 `0.5764-0.7153`。下一轮不能在已查看的 Isolated/GuitarSet test 上继续挑最优；应另建 development，并至少同时比较窗口、hop、票数、拒识门限和 CQT 384 ms 候选：
+Stage 5 没有练习后端 API，也没有修改 Stage 4 的识别阈值。页面复用受运行时守卫保护的 `WS /ws/chord` 结果；练习状态、评分、建议和历史均在前端。这个闭环的自动化证据见 [Stage 5 验收报告](acceptance/STAGE5_CHORD_PRACTICE_ACCEPTANCE.md)，但真实浏览器和设备仍是 **PENDING**。
+
+### 10.1 模块职责、预设与数据流
+
+| 模块 | 职责 | 不负责 |
+| --- | --- | --- |
+| `practice/types.ts` | 所有公开练习类型与五个阶段 | 浏览器 API |
+| `presets.ts` | 冻结的三套预设和安全查询 | 用户自定义序列 |
+| `session.ts` | 单调时钟状态机、稳定命中、超时、跳过、错误段去重 | Pinia、WebSocket、存储 |
+| `scoring.ts` | 指标和确定性建议 | 随机/模型评分 |
+| `history.ts` | version 1 envelope、校验、排序、过滤、安全读写 | 音频持久化 |
+| `stores/practice.ts` | Pinia 协调、一次完成一次写入、警告状态 | 复制领域规则 |
+| `Practice.vue` | 麦克风/连接资源所有权与页面显示 | 判断命中或校验历史 |
+
+预设精确为：`four-chord-loop`：`C_major → G_major → A_minor → F_major`；`g-major-cadence`：`G_major → C_major → D_major → G_major`；`a-minor-cadence`：`A_minor → D_minor → E_major → A_minor`。标签严格匹配；首版不评分转位或八度。
 
 ```mermaid
 flowchart LR
-    A["隔离开发集逐窗结果"] --> B["候选窗口/票数/门限组合"]
-    B --> C["抖动次数、错误稳定次数"]
-    B --> D["首次稳定与切换延迟"]
-    C --> E["选择参数"]
-    D --> E
-    E --> F["独立测试集一次性评估"]
+  A["MicrophoneCapture: 实际 sample rate + Float32 chunk"] --> B["ChordWebSocket /ws/chord?sample_rate=..."]
+  B --> C["运行时 Chord 响应守卫"]
+  C --> D["Practice.vue 生命周期版本/对象身份"]
+  D --> E["Pinia practice store"]
+  E --> F["纯 session 状态机"]
+  F --> G["metrics + suggestion"]
+  G --> H["history v1 localStorage"]
+  G --> I["Practice.vue 结果与历史"]
 ```
 
-参数选择不能只看准确率。过强稳定会减少抖动但增加切换延迟；过弱稳定会更快却产生错误 stable。论文至少同时报告 Macro-F1、coverage、错误稳定次数、可见标签变化率、首次稳定 P50/P95 和和弦切换 P50/P95。锁定后必须用新的外部 holdout，并在 Stage 6 加上浏览器端到端时间戳。
+### 10.2 状态机、稳定保持和双时钟
 
-### 10.2 抽取共享实时会话
-
-吉他、钢琴、和弦现在各有一套页面生命周期代码。Stage 5 新增练习页前，可在测试保护下抽取共享 composable：
-
-- 统一 WebSocket URL 构造；
-- 麦克风与生命周期版本；
-- socket 对象身份；
-- 错误和停止清理；
-- 运行时协议校验适配器。
-
-先让现有三页全部复用同一组生命周期测试，再删除重复代码。不要先抽象再猜接口；吉他的自动重连策略与钢琴/和弦的失败即停止仍然不同，共享层必须保留这种产品差异。
-
-### 10.3 和弦练习、评分与历史
-
-先写纯状态机，再接 UI 和持久化：
+五个阶段是 `idle`、`countdown`、`recognizing`、`current_chord_completed`、`exercise_completed`；“正在稳定保持”只是 `recognizing` 的内部字段，不是第六个业务阶段。
 
 ```mermaid
 stateDiagram-v2
-    [*] --> idle
-    idle --> countdown: 开始练习
-    countdown --> listening: 倒计时结束
-    listening --> holding: 稳定命中目标
-    holding --> listening: 稳定中断
-    holding --> next: 持续时间满足
-    listening --> next: 超时或跳过
-    next --> listening: 还有目标
-    next --> completed: 全部完成
-    completed --> idle: 重新开始
+  [*] --> idle
+  idle --> countdown: WebSocket 成功连接后 start
+  countdown --> recognizing: 3000 ms
+  recognizing --> current_chord_completed: success / timeout / skip
+  current_chord_completed --> recognizing: 700 ms 后下一目标
+  current_chord_completed --> exercise_completed: 700 ms 后最后目标
+  exercise_completed --> countdown: 再次开始
 ```
 
-评分规则必须能解释并能自动测试，例如：
+常量为：倒计时 `3000 ms`、至少 `3` 个连续稳定命中、从第一个命中起保持至少 `500 ms`、相邻匹配最大间隔 `1500 ms`、每目标 deadline `15000 ms`、完成反馈 `700 ms`。只有 `recognized === true && signal_state === 'stable'` 且标签等于当前目标才累积命中；不稳定、静音与未识别会中断保持但不算错误。稳定的错误标签才计错，同一连续错误标签只计一次；标签变化或被正确/不稳定/静音中断后才可再计。
 
-- 目标总数；
-- 稳定命中数；
-- 首次稳定命中的耗时；
-- 错误稳定和弦次数；
-- 超时次数；
-- 容许的中断长度。
+状态机使用 `performance.now()` 的单调领域时钟；显示和历史完成时间另用 `Date.now()` 墙钟。墙钟可以回拨，不能决定 deadline；单调时钟不能作为跨刷新身份。每条历史 attempt 存相对 `recognizingStartedAtMs` 的 offset，因此可以验证 `durationMs = completedAtOffsetMs - startedAtOffsetMs`，最后完成 offset 也必须等于 `totalDurationMs`。实现以 deadline-first/catch-up 推进：长时间未 tick 时，先在真实 deadline 结算超时，再跨过 700 ms 反馈，避免把延迟 tick 伪装成更长的目标时间；总时长从首个 `recognizing` 到最后目标结算，包含目标间反馈，不含初始倒计时和最后反馈。
 
-数据库或本地存储方案尚未确定。在存储前先定义一条练习记录的 schema、版本和隐私边界，避免 UI 写完后才发现历史数据无法迁移。
+### 10.3 评分与建议
+
+```text
+completion = 成功目标数 / 总目标数 × 100
+accuracy = 成功目标数 / (成功目标数 + 错误尝试数 + 超时或跳过数) × 100
+score = round(0.60 × completion + 0.40 × accuracy)
+```
+
+全部比例先限制到 0–100，零分母准确率为 0。例：4 个目标中成功 3 个、总错误 2 次、跳过/超时 1 个，则 completion=`75`，accuracy=`3/(3+2+1)×100=50`，score=`round(0.6×75+0.4×50)=65`。
+
+建议是确定性四级优先级：遗漏/超时最多的目标 → 错误最多的切换 → 所有目标完成且成功目标平均用时 `>8000 ms` 时提示缩短切换间隔 → 否则提示提高难度。并列保持预设中的首次出现顺序，故同一输入一定得到同一建议。
+
+### 10.4 版本化历史与故障降级
+
+localStorage key 精确为 `smarttuner.practice.history.v1`，envelope 为 `{ version: 1, records: [...] }`。读取时使用白名单 canonicalizer：只接纳已知字段、有限非负数、规范 attempt 顺序、可复算 metrics 和合法建议；保存时最多保留最新 `50` 条，并按 `completedAtEpochMs` 倒序，查询可按预设过滤或限条。
+
+损坏 JSON、未知版本或不可用存储只返回警告，绝不覆盖原值。version 已知时，一条坏记录、重复 ID、额外字段、排序或上限问题会清洗出有效记录并给 warning；同 ID append 是幂等的，若已有记录还需要修复则会写回 canonical 结果。写入失败不丢失页面上的完成结果，store 保留可显示 warning；未完成时 `stop()` 不写历史。历史只含练习、标签、时间与统计，不含音频、PCM、麦克风设备或身份信息。
+
+### 10.5 Pinia 与 Practice.vue 的资源所有权
+
+store 把 `tick`、识别事件和 `skip` 交给纯函数；完成时按 run ID 防重，`persistIfCompleted()` 最多 append 一次。页面先校验后端 URL，再申请麦克风，取得实际 sample rate，建立 `/ws/chord?sample_rate=...`，**连接成功后**才 `store.start()` 和启动 100 ms tick；每个异步音频 chunk 都捕获本次 lifecycle version、麦克风对象和 socket 对象，陈旧回调不可污染新会话。
+
+停止、卸载、麦克风失败、连接失败、后端 error 和远端 close 都先摘除 timer/socket/microphone 所有权，再幂等关闭 socket 和麦克风。失败不会伪造完成；若已有完成结果，重试连接失败仍保留该结果与 warning。调试时依次检查：页面是否在安全上下文并有权限 → `VITE_BACKEND_WS_ORIGIN` 是否合规 → WS URL 实际采样率是否等于 `AudioContext` → PCM chunk 是否送出 → 响应是否通过 guard → lifecycle version/对象身份是否过滤 → store phase 和 history warning。
+
+### 10.6 测试、改动规则与人工边界
+
+在 `Backend` 执行 `$env:PYTHONPATH='.'; python -m pytest -q`；在 `Frontend` 执行 `npm run test:coverage` 和 `npm run build`。测试分层为：`practice/*.test.ts` 覆盖预设、session、评分、历史；`stores/practice.test.ts` 覆盖协调和一次写入；`views/Practice.test.ts` 覆盖 sample rate、chunk、倒计时、资源释放、pending/重复开始和陈旧回调。修改预设时更新 `presets.ts` 与预设/页面/历史相关测试；修改阈值时只改 `PRACTICE_TIMING` 的来源，并补齐阈值边界、deadline/catch-up 和视图反馈测试，不要在 UI 复制规则。
+
+这些均是 Vitest/jsdom 和模拟 WebSocket/麦克风证据。它们不能证明真实 Chrome/Edge 的权限、刷新恢复、外放或吉他 C→G→Am→F、实际设备释放或声学准确性；这些仍需 Stage 6 人工记录。此前用户“这部分验证直接认为通过”的结论只归属钢琴基础实机子项，见[钢琴协议](acceptance/PIANO_REAL_INSTRUMENT_ACCEPTANCE.md)及其[B5 观察](acceptance/evidence/2026-08-01-piano-b5-live-observation.md)，不产生 27 音、20 次启停、准确率、音分、延迟或任何 Stage 5 和弦人工通过结论。
 
 ## 11. 当前技术债和事实边界
 
@@ -1425,7 +1451,7 @@ stateDiagram-v2
 16. 现有评估输出目录没有跨进程发布锁。
 17. 仓库已有 public 数据元信息、清单和量化结果，但不跟踪下载音频；没有新的私有真实乐器录音集。
 18. 钢琴基础实机识别由用户决定按通过推进，但完整 27 音、20 次启停、环境、音分和延迟表仍未完成，不能补造量化值。
-19. 和弦逐窗算法、REST、稳定 WebSocket、前端页面和评估适配已经实现；练习、评分、历史与真实乐器和弦验收尚未完成。
+19. 和弦逐窗算法、REST、稳定 WebSocket、前端页面、练习、评分和本地历史已经实现；真实浏览器、真实乐器和弦、刷新恢复与跨浏览器验收尚未完成。
 20. 产品 STFT 的 `confidence` 是相似度和候选分差构成的启发值，不是校准概率；Stage 4 只在开发集锁定了离线 CQT 门限，没有把产品置信度校准成概率。
 21. 和弦固定 A440 色度格，不补偿真实乐器整体偏调；Stage 4 未完成 tuning compensation 对照。
 22. Isolated 单演奏者/单吉他 Macro-F1 `0.9650` 通过，但 GuitarSet 跨演奏者 `0.6102` 失败；任何后续调参都需要新的 holdout。

@@ -2,7 +2,7 @@
 
 ## 基于公开时序音频特征的智能乐器（吉他/钢琴）调音与和弦练习辅助系统
 
-SmartTuner 是一个面向吉他与钢琴学习者的网页端音频分析系统。当前代码已提供吉他实时调音、钢琴单音识别，以及 24 类大/小三和弦的逐窗分类、时间稳定化、实时页面、公开样本评估与实验图表；练习闭环、跨浏览器系统验收和最终论文材料仍属于后续目标。
+SmartTuner 是一个面向吉他与钢琴学习者的网页端音频分析系统。当前代码已提供吉他实时调音、钢琴单音识别、24 类大/小三和弦识别，以及本地化的和弦练习闭环（预设、评分、历史和实时页面）。Stage 5 的功能实现与自动化验收通过；真实浏览器流程与真实和弦音频验收仍待执行，不能由 Vitest/jsdom 外推。
 
 第一次阅读代码时，先看 [SmartTuner 从零实现导读](docs/IMPLEMENTATION_GUIDE.md)；阶段范围与验收条件见 [PROJECT_PLAN.md](PROJECT_PLAN.md)。
 
@@ -29,6 +29,8 @@ SmartTuner 是一个面向吉他与钢琴学习者的网页端音频分析系统
 - 24 类规范大/小三和弦标签、采样率感知分析窗、STFT 功率谱、12 维色度、等权三和弦模板、余弦相似度候选排序和显式拒识；同一 `ChordRecognizer` 被 REST、WebSocket 与钢琴/吉他和弦评估器复用。
 - `POST /api/chord/analyze` 保持逐窗无状态；`WS /ws/chord` 在相同解释字段之外加入 5 窗投票、3 票稳定门限、置信门限、切换滞回、短拒识保留、持续拒识/静音清屏与连接级状态隔离。
 - Vue 和弦页面显示最后稳定和弦、根音、大小三和弦性质、置信度、当前候选、稳定票数、信号与连接状态；合法 JSON 仍需通过浏览器端运行时协议守卫才能进入 Pinia。
+- `/practice` 懒加载练习页复用 `WS /ws/chord`：三个固定预设、3 秒连接后倒计时、严格目标顺序、稳定命中、逐和弦反馈、可解释评分与确定性建议均在前端完成；没有新增 practice REST/WebSocket API。
+- 练习历史以版本化的浏览器本地记录保存到 `smarttuner.practice.history.v1`：只保存预设、标签、时间与统计，最多 50 条、按完成时间倒序；不保存音频、PCM、设备信息或身份信息。损坏/未知版本不覆盖原数据，单条坏记录可清洗并给出提示。
 - GuitarSet、Isolated Guitar Chords 和 University of Iowa MIS Piano 的固定版本下载/校验、标签映射、不可变清单、公开样本评估、24 类混淆矩阵、失败案例和图表；原始音频不进入 Git。
 - 开发集锁定的 36 bins/octave CQT 稳态和弦评估器，以及窗口、确定性白噪声、合成/真实、产品 STFT hop、稳定化抖动和后端稳态片段延迟实验。实验标识明确区分离线 CQT 与产品实时 STFT。
 
@@ -41,7 +43,7 @@ SmartTuner 是一个面向吉他与钢琴学习者的网页端音频分析系统
 - 和弦 Isolated 单演奏者测试 Macro-F1 `0.9650` 通过，但 GuitarSet 跨演奏者测试只有 `0.6102`；不能把前者外推为跨演奏者泛化。
 - 产品 STFT + 稳定器的后端稳态片段首次 stable P95 最低为 `656.0 ms`，未达到 500 ms；浏览器麦克风、网络和绘制尚未计入。
 - 真实吉他/钢琴和弦、转位/泛音/延音、Chrome/Edge、10 分钟连续运行和完整端到端稳定显示延迟仍未验收。
-- 和弦练习任务、评分与历史记录。
+- Stage 5 的真实浏览器流程、麦克风权限、真实吉他/外放 C→G→Am→F、刷新后的实际恢复，以及 Chrome/Edge 验收；当前仅自动化模拟通过。
 - 从零依赖安装、Chrome/Edge 跨浏览器验收、最终论文/答辩/演示材料。
 - `experiments/README.md` 记录统一评估契约与 Stage 4 复现命令；公开音频和临时结果目录不跟踪，固定元信息、清单、原始结果副本和图表已纳入仓库。
 
@@ -141,7 +143,7 @@ SmartTuner 是一个面向吉他与钢琴学习者的网页端音频分析系统
 
 **Stage 4 状态：实验设施与量化证据完成，指标并非全部通过。** 和弦存在一个满足最低 Macro-F1 的外部测试，可进入 Stage 5 练习闭环；钢琴公开样本、和弦跨演奏者和 500 ms 实时门槛仍是最终毕业设计的阻塞性质量债务。用户决定此前基础钢琴人工验证直接按通过推进，这不会生成缺失的浏览器、延迟或准确率数字。
 
-Stage 4 最终代码上：后端完整回归 `580 passed, 6 warnings`；Python 标准库 trace 的核心行覆盖率为 `ChordRecognizer 84%`、Stage 4 CQT `93%`、`PianoEvaluator 100%`、`PianoRecognizer 90%`、evaluation runner `93%`；前端 `67 passed`，V8 Statements/Lines `91.73%`、Branches `86.71%`、Functions `87.50%`；生产构建通过，JavaScript `1,064.45 kB`（gzip `352.53 kB`），仍有 `>500 kB` 警告。
+Stage 4 代码基线为后端完整回归 `580 passed, 6 warnings`；Python 标准库 trace 的核心行覆盖率为 `ChordRecognizer 84%`、Stage 4 CQT `93%`、`PianoEvaluator 100%`、`PianoRecognizer 90%`、evaluation runner `93%`。这些历史算法质量债务仍有效；Stage 5 的新增前端自动化、全量覆盖率和构建摘要以[本轮验收报告](docs/acceptance/STAGE5_CHORD_PRACTICE_ACCEPTANCE.md)为准。
 
 ## 项目结构
 
@@ -166,14 +168,15 @@ SmartTuner/
 ├── docs/
 │   ├── IMPLEMENTATION_GUIDE.md  # 从音频输入到界面输出的逐功能实现导读
 │   ├── experiments/stage4/      # 原始评测副本、汇总表、图表与实验报告
-│   └── acceptance/              # 真实设备验收协议
+│   └── acceptance/              # 真实设备协议与 Stage 5 验收报告
 ├── Frontend/
 │   ├── src/
 │   │   ├── api/           # HTTP / WebSocket 客户端
 │   │   ├── audio/         # 浏览器麦克风采集
 │   │   ├── components/    # 音符、音分仪表与钢琴键盘
+│   │   ├── practice/      # 预设、纯状态机、评分与版本化历史
 │   │   ├── stores/        # Pinia 状态管理
-│   │   └── views/         # 吉他调音、钢琴单音与和弦页面
+│   │   └── views/         # 吉他调音、钢琴单音、和弦与练习页面
 │   ├── package.json
 │   └── package-lock.json
 ├── README.md
@@ -227,6 +230,7 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 - 钢琴实时单音：`ws://localhost:8000/ws/piano`
 - 和弦单次分析：`http://localhost:8000/api/chord/analyze`
 - 和弦实时稳定识别：`ws://localhost:8000/ws/chord`
+- 和弦练习页面：`http://localhost:3000/practice`（复用上面的 WebSocket）
 
 ### 启动前端
 
@@ -306,7 +310,7 @@ npm run dev
 - 响应保留 REST 的逐窗解释字段，并加入 `signal_state`、`stability`、`sample_count` 和 `clear_display`。最近 5 窗至少 3 个同标签且最新窗口同意主导标签时才 stable；短拒识保留旧显示，连续 3 次拒识或静音才清屏。
 - 前端页面为 `http://localhost:3000/chord`；主和弦只由 stable 更新，unstable 候选单独展示。
 
-当前没有和弦练习 API。
+没有独立的和弦练习后端 API：`/practice` 复用 `WS /ws/chord` 的受运行时守卫保护的识别结果；练习状态、评分、建议和历史均在前端完成。
 
 ## 测试与构建
 
@@ -341,4 +345,6 @@ npm test
 npm run test:coverage
 ```
 
-后续工作按 [PROJECT_PLAN.md](PROJECT_PLAN.md) 的 Stage 5 至 Stage 7 顺序推进；Stage 4 暴露的钢琴、跨演奏者和弦和实时 P95 缺陷仍需在新隔离数据上修复并复测。
+本轮 Stage 5 自动化结果：后端 `580 passed, 6 warnings`；前端 `14` 个测试文件、`119` 项测试通过；V8 Statements/Lines `92.52%`、Branches `87.80%`、Functions `91.07%`，其中 `Practice.vue` Statements/Lines `99.66%`、Branches `91.86%`。构建生成独立 `Practice` JavaScript `23.36 kB`（gzip `8.45 kB`），但主 index `1066.15 kB`（gzip `353.01 kB`）仍触发 `>500 kB` 警告。
+
+Stage 5 验收详情见 [和弦练习验收报告](docs/acceptance/STAGE5_CHORD_PRACTICE_ACCEPTANCE.md)，从零实现与排障见[实现导读](docs/IMPLEMENTATION_GUIDE.md)。后续优先进行 Stage 6：干净安装、浏览器/设备验收与性能风险治理；Stage 4 暴露的钢琴、跨演奏者和弦和实时 P95 缺陷仍需在新隔离数据上修复并复测。
