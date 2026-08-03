@@ -579,11 +579,12 @@ WebSocket 主协议是单声道 `float32 little-endian` 二进制。吉他连接
 
 - `/`：吉他调音；
 - `/piano`：钢琴单音；
-- `/chord`：实时和弦识别；`/practice`：复用 `/ws/chord` 的和弦练习。
+- `/chord`：实时和弦识别；
+- `/practice`：复用 `/ws/chord` 的和弦练习。
 
-路由使用 history 模式。以后生产部署时，Web 服务器必须把未知前端路径回退到 `index.html`，否则直接刷新 `/piano` 或 `/chord` 会得到 404。
+路由使用 history 模式。以后生产部署时，Web 服务器必须把未知前端路径回退到 `index.html`，否则直接刷新 `/piano`、`/chord` 或 `/practice` 会得到 404。
 
-`/practice` 已用路由动态 `import()` 懒加载，构建会生成独立 Practice chunk；原有主 index chunk 仍超过 500 kB，Vite 警告尚未解决，Stage 6 应评估更细的代码分割。
+`/`、`/piano` 和 `/chord` 当前仍同步导入；只有 `/practice` 使用路由动态 `import()` 懒加载，构建会生成独立 Practice chunk。原有主 index chunk 仍超过 500 kB，Vite 警告尚未解决，Stage 6 应评估更细的代码分割。
 
 ### 5.2 浏览器麦克风采集
 
