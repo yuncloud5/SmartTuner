@@ -59,7 +59,7 @@ git diff --check
 | Practice.vue | Task 3 证据 | Statements/Lines `99.70%`、Branches `92.02%`、Functions `94.11%` |
 | 生产构建 | Task 3 独立练习 chunk | `Practice-44756575.js` `24.43 kB`（gzip `8.70 kB`）；`index-dcec88f8.js` `1066.15 kB`（gzip `353.01 kB`） |
 
-构建通过，但主 `index-87a477cf.js` 为 `1066.15 kB`（gzip `353.01 kB`），仍触发 Vite `>500 kB` 警告；本轮还显示 npm 有新 major 版本提示。pytest 的 6 个 warning 为 Starlette/httpx 弃用、Paramiko TripleDES/Blowfish 弃用和 librosa `n_fft=1024` 大于 768 样本 fixture。
+构建通过，但主 `index-dcec88f8.js` 为 `1066.15 kB`（gzip `353.01 kB`），仍触发 Vite `>500 kB` 警告；本轮还显示 npm 有新 major 版本提示。pytest 的 6 个 warning 为 Starlette/httpx 弃用、Paramiko TripleDES/Blowfish 弃用和 librosa `n_fft=1024` 大于 768 样本 fixture。
 
 ## 7. 人工验收需求
 
