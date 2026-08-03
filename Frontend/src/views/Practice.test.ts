@@ -332,6 +332,38 @@ describe('Practice view realtime lifecycle', () => {
     expect(store.historyRecords).toHaveLength(1)
   })
 
+  it('immediately settles, persists, and releases audio when a click skips the final target', async () => {
+    const wrapper = mountPractice()
+    await start(wrapper)
+    await advance(3_000)
+    for (let index = 0; index < 3; index += 1) {
+      await wrapper.get('[data-testid="skip-chord"]').trigger('click')
+      await advance(700)
+    }
+    const store = usePracticeStore()
+    const tickSpy = vi.spyOn(store, 'tick')
+
+    // No timer advance: the click's own event turn must settle history and release audio.
+    await wrapper.get('[data-testid="skip-chord"]').trigger('click')
+    expect(store.session).toMatchObject({ phase: 'current_chord_completed', finishedAtMs: expect.any(Number) })
+    expect(store.historyRecords).toHaveLength(1)
+    expect(harness.sockets[0].close).toHaveBeenCalledOnce()
+    expect(harness.microphones[0].stop).toHaveBeenCalledOnce()
+    expect(wrapper.text()).toContain('练习已完成，正在生成结果。')
+
+    harness.sockets[0].emitError()
+    harness.sockets[0].emitRemoteClose()
+    await flushPromises()
+    expect(store).toMatchObject({ phase: 'current_chord_completed', historyRecords: [expect.any(Object)] })
+    expect(wrapper.find('.error').exists()).toBe(false)
+    await advance(699)
+    expect(store.phase).toBe('current_chord_completed')
+    expect(tickSpy).toHaveBeenCalled()
+    await advance(1)
+    expect(store.phase).toBe('exercise_completed')
+    expect(wrapper.text()).toContain('练习结束')
+  })
+
   it('keeps an already-settled history record when the page unmounts during final feedback', async () => {
     const first = mountPractice()
     await completeFourChordLoop(first)

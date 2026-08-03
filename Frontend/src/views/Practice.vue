@@ -184,8 +184,10 @@ const formattedDuration = computed(() => {
   return formatDuration(startedAt === null ? 0 : Math.max(0, session.lastUpdatedAtMs - startedAt))
 })
 const currentFeedback = computed(() => {
-  const attempt = store.session?.attempts[store.session.currentTargetIndex]
+  const session = store.session
+  const attempt = session?.attempts[session.currentTargetIndex]
   if (!attempt) return ''
+  if (session.finishedAtMs !== null) return '练习已完成，正在生成结果。'
   return attempt.status === 'timed_out' ? '当前和弦超时，准备下一目标。'
     : attempt.status === 'skipped' ? '已跳过当前和弦，准备下一目标。'
       : '目标已完成，准备下一目标。'
@@ -214,6 +216,9 @@ function clearTickTimer(): void {
 function tick(version: number): void {
   if (version !== lifecycleVersion) return
   store.tick()
+  handlePracticeUpdate()
+}
+function handlePracticeUpdate(): void {
   if (store.phase === 'exercise_completed') void releaseAllResources()
   else if (store.session?.finishedAtMs !== null) void releaseAudioResources()
 }
@@ -274,8 +279,7 @@ async function start(): Promise<void> {
       if (version !== lifecycleVersion || websocket !== currentWebSocket) return
       if ('error' in data) { void failSession(data.error, currentWebSocket); return }
       store.applyRecognition({ recognized: data.recognized, signalState: data.signal_state, label: data.recognized ? data.label : null })
-      if (store.phase === 'exercise_completed') void releaseAllResources()
-      else if (store.session?.finishedAtMs !== null) void releaseAudioResources()
+      handlePracticeUpdate()
     })
     currentWebSocket.onError(() => { void failSession('和弦练习连接异常，请检查后端服务后重试', currentWebSocket) })
     currentWebSocket.onClose(() => { void failSession('和弦练习连接已意外断开，请重新开始练习', currentWebSocket) })
@@ -307,7 +311,10 @@ async function cancelConnecting(): Promise<void> {
   // store.start() has not happened yet; preserve any older completed result during a cancelled retry.
   await releaseAudioResources()
 }
-function skip(): void { store.skip() }
+function skip(): void {
+  store.skip()
+  handlePracticeUpdate()
+}
 
 onMounted(() => store.loadHistory())
 onUnmounted(() => {

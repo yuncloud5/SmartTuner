@@ -50,3 +50,10 @@ The frontend commands also report the pre-existing npm new-major notice. Backend
 
 - Real Chrome/Edge, actual microphone permission/cancellation timing, real WebSocket close behavior, and real C→G→Am→F audio remain **PENDING** manual verification. jsdom/fake timers do not prove device or browser behavior.
 - The existing large main bundle warning remains. Stage 4 failed evidence remains unchanged: Iowa accuracy `0.4848` and MAE `11.30 cents`, GuitarSet cross-player Macro-F1 `0.6102`, and first stable P95 `656.0 ms` versus the 500 ms target.
+
+## Final review addendum: click-driven final skip
+
+- **RED:** `npm test -- src/views/Practice.test.ts` was run after adding a final-target skip test that does not advance fake time before its assertions. It failed `1/27`: the click had already persisted the record but `socket.close()` had been called `0` times, proving that `skip()` had not entered the post-settlement audio-release path.
+- **GREEN:** `skip()` now invokes the same `handlePracticeUpdate()` used by tick and recognition. The focused view suite passed `27/27`; the new test proves, in the click event turn, one history record, one socket close, microphone stop invocation, final `current_chord_completed`, the terminal feedback copy, old error/close isolation, an active tick through 699 ms, and `exercise_completed`/result at 700 ms.
+- **Fresh final evidence:** frontend full `14` files and `131/131` passed; coverage Statements/Lines `92.71%`, Branches `88.26%`, Functions `91.27%`, Practice.vue `99.70%`/`92.02%`/`94.11%`; build passed with `Practice-44756575.js` `24.43 kB` (gzip `8.70 kB`) and `index-dcec88f8.js` `1066.15 kB` (gzip `353.01 kB`), retaining the >500 kB warning; Backend `580 passed, 6 warnings` in `40.29 s`.
+- **Documentation/self-review:** README, PROJECT_PLAN, IMPLEMENTATION_GUIDE and the ten-heading Stage 5 acceptance report now use `131` and the final coverage/chunk values; the acceptance browser/audio rows remain **PENDING**. `currentFeedback` now says `练习已完成，正在生成结果。` whenever `finishedAtMs !== null`, preventing a final target from promising a nonexistent next target.

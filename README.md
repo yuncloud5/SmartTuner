@@ -346,6 +346,6 @@ npm test
 npm run test:coverage
 ```
 
-本轮 Stage 5 自动化结果：后端 `580 passed, 6 warnings`；前端 `14` 个测试文件、`130` 项测试通过；V8 Statements/Lines `92.69%`、Branches `88.14%`、Functions `91.22%`，其中 `Practice.vue` Statements/Lines `99.70%`、Branches `91.36%`、Functions `93.75%`。构建生成独立 `Practice` JavaScript `24.47 kB`（gzip `8.70 kB`），但主 index `1066.15 kB`（gzip `353.01 kB`）仍触发 `>500 kB` 警告。
+本轮 Stage 5 自动化结果：后端 `580 passed, 6 warnings`；前端 `14` 个测试文件、`131` 项测试通过；V8 Statements/Lines `92.71%`、Branches `88.26%`、Functions `91.27%`，其中 `Practice.vue` Statements/Lines `99.70%`、Branches `92.02%`、Functions `94.11%`。构建生成独立 `Practice` JavaScript `24.43 kB`（gzip `8.70 kB`），但主 index `1066.15 kB`（gzip `353.01 kB`）仍触发 `>500 kB` 警告。
 
 Stage 5 验收详情见 [和弦练习验收报告](docs/acceptance/STAGE5_CHORD_PRACTICE_ACCEPTANCE.md)，从零实现与排障见[实现导读](docs/IMPLEMENTATION_GUIDE.md)。后续优先进行 Stage 6：干净安装、浏览器/设备验收与性能风险治理；Stage 4 暴露的钢琴、跨演奏者和弦和实时 P95 缺陷仍需在新隔离数据上修复并复测。

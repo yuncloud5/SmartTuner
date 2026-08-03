@@ -43,7 +43,7 @@ git diff --check
 
 | 验收层 | 当前结论 | 证据/范围 |
 | --- | --- | --- |
-| 自动化 | PASS | 后端 `580 passed, 6 warnings`；前端 `14` 文件、`130` 测试通过；Practice 视图 `26/26`，含 reset、pending cancel/restart、final settlement、699/700 ms、unmount 恢复和 a11y |
+| 自动化 | PASS | 后端 `580 passed, 6 warnings`；前端 `14` 文件、`131` 测试通过；Practice 视图 `27/27`，含 reset、pending cancel/restart、recognition/skip final settlement、699/700 ms、unmount 恢复和 a11y |
 | 浏览器流程 | PENDING | 未在真实页面执行 `/practice`、权限、刷新恢复、停止/错误释放或 Chrome/Edge 流程 |
 | 用户人工音频 | PENDING | 未用真实吉他或外放 C→G→Am→F 执行练习；没有本轮声学通过结论 |
 
@@ -54,10 +54,10 @@ git diff --check
 | 项目 | 旧证据 | 本轮权威输出 |
 | --- | --- | --- |
 | 后端完整回归 | Stage 4：`580 passed, 6 warnings` | `580 passed, 6 warnings` |
-| 前端全量 | Stage 5 Task 3：`119/119` | `14` 文件、`130/130` |
-| 总覆盖率 | 旧 Statements/Lines `92.52%` | Statements `92.69%`、Branches `88.14%`、Functions `91.22%`、Lines `92.69%` |
-| Practice.vue | Task 3 证据 | Statements/Lines `99.70%`、Branches `91.36%`、Functions `93.75%` |
-| 生产构建 | Task 3 独立练习 chunk | `Practice-e5b76496.js` `24.47 kB`（gzip `8.70 kB`） |
+| 前端全量 | Stage 5 Task 3：`119/119` | `14` 文件、`131/131` |
+| 总覆盖率 | 旧 Statements/Lines `92.52%` | Statements `92.71%`、Branches `88.26%`、Functions `91.27%`、Lines `92.71%` |
+| Practice.vue | Task 3 证据 | Statements/Lines `99.70%`、Branches `92.02%`、Functions `94.11%` |
+| 生产构建 | Task 3 独立练习 chunk | `Practice-44756575.js` `24.43 kB`（gzip `8.70 kB`）；`index-dcec88f8.js` `1066.15 kB`（gzip `353.01 kB`） |
 
 构建通过，但主 `index-87a477cf.js` 为 `1066.15 kB`（gzip `353.01 kB`），仍触发 Vite `>500 kB` 警告；本轮还显示 npm 有新 major 版本提示。pytest 的 6 个 warning 为 Starlette/httpx 弃用、Paramiko TripleDES/Blowfish 弃用和 librosa `n_fft=1024` 大于 768 样本 fixture。
 
