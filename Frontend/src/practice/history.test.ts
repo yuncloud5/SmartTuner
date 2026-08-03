@@ -8,8 +8,9 @@ import type { PracticeHistoryRecord } from './types'
 
 class MemoryStorage implements StorageLike {
   readonly values = new Map<string, string>()
+  setCalls = 0
   getItem(key: string): string | null { return this.values.get(key) ?? null }
-  setItem(key: string, value: string): void { this.values.set(key, value) }
+  setItem(key: string, value: string): void { this.setCalls += 1; this.values.set(key, value) }
   removeItem(key: string): void { this.values.delete(key) }
 }
 
@@ -124,5 +125,22 @@ describe('practice history repository', () => {
     expect(repaired).toMatchObject({ persisted: true, warning: expect.any(String) })
     expect(storage.getItem(PRACTICE_HISTORY_STORAGE_KEY)).not.toContain('private')
     expect(storage.getItem(PRACTICE_HISTORY_STORAGE_KEY)).not.toContain('never persist')
+  })
+
+  it('repairs a pre-existing duplicate id envelope when an idempotent append arrives', () => {
+    const storage = new MemoryStorage()
+    storage.setItem(PRACTICE_HISTORY_STORAGE_KEY, JSON.stringify({
+      version: 1,
+      records: [record('same-id', 2_000), record('same-id', 1_000)],
+    }))
+    storage.setCalls = 0
+    const repository = createPracticeHistoryRepository(storage)
+    expect(repository.load()).toMatchObject({
+      records: [expect.objectContaining({ id: 'same-id' })], warning: expect.any(String),
+    })
+    const appended = repository.append(record('same-id', 2_000))
+    expect(appended).toMatchObject({ persisted: true, warning: expect.any(String) })
+    expect(storage.setCalls).toBe(1)
+    expect(JSON.parse(storage.getItem(PRACTICE_HISTORY_STORAGE_KEY)!).records).toHaveLength(1)
   })
 })

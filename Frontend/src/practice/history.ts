@@ -241,6 +241,7 @@ function parseEnvelope(raw: string | null): ParseResult {
   const needsRepair = !hasOnlyKeys(parsed, ['version', 'records'])
     || validRecords.length !== parsed.records.length
     || validRecords.some((record) => record.cleaned)
+    || sorted.length !== validRecords.length
     || orderingChanged
     || sorted.length > MAX_HISTORY_RECORDS
   return {
