@@ -69,3 +69,21 @@ export interface PracticeSuggestion {
   readonly message: string
   readonly targetLabel: string | null
 }
+
+export interface PracticeHistoryAttempt {
+  readonly targetIndex: number
+  readonly targetLabel: string
+  readonly status: Extract<PracticeTargetStatus, 'success' | 'timed_out' | 'skipped'>
+  readonly durationMs: number
+  readonly errorCount: number
+}
+
+export interface PracticeHistoryRecord {
+  readonly id: string
+  readonly preset: PracticePreset
+  readonly startedAtEpochMs: number
+  readonly completedAtEpochMs: number
+  readonly metrics: PracticeMetrics
+  readonly attempts: readonly PracticeHistoryAttempt[]
+  readonly suggestions: readonly PracticeSuggestion[]
+}
