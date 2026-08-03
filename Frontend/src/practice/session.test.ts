@@ -103,6 +103,64 @@ describe('practice session state machine', () => {
     expect(skipped.attempts[0]).toMatchObject({ status: 'skipped', durationMs: 1_234 })
   })
 
+  it('gives timeout priority over skip at the exact target deadline', () => {
+    const session = skipCurrentChord(recognizing(), 18_000)
+    expect(session.phase).toBe('current_chord_completed')
+    expect(session.attempts[0]).toMatchObject({
+      status: 'timed_out',
+      completedAtMs: 18_000,
+      durationMs: 15_000,
+    })
+    expect(session.feedbackStartedAtMs).toBe(18_000)
+
+    const late = skipCurrentChord(recognizing(), 20_000)
+    expect(late.attempts[0]).toMatchObject({
+      status: 'timed_out', completedAtMs: 18_000, durationMs: 15_000,
+    })
+    expect(late.feedbackStartedAtMs).toBe(18_000)
+  })
+
+  it('gives timeout priority over an otherwise successful recognition at the exact deadline', () => {
+    let session = recognizing()
+    session = applyPracticeRecognition(session, stable('C_major'), 17_500)
+    session = applyPracticeRecognition(session, stable('C_major'), 17_750)
+    session = applyPracticeRecognition(session, stable('C_major'), 18_000)
+
+    expect(session.phase).toBe('current_chord_completed')
+    expect(session.attempts[0]).toMatchObject({
+      status: 'timed_out',
+      completedAtMs: 18_000,
+      durationMs: 15_000,
+    })
+
+    const late = applyPracticeRecognition(recognizing(), stable('C_major'), 20_000)
+    expect(late.attempts[0]).toMatchObject({
+      status: 'timed_out', completedAtMs: 18_000, durationMs: 15_000,
+    })
+    expect(late.feedbackStartedAtMs).toBe(18_000)
+  })
+
+  it('anchors late timeout catch-up to logical deadlines for attempts, feedback, next starts, and total time', () => {
+    const beforeFinalFeedbackEnds = tickPracticeSession(recognizing(), 65_799)
+    expect(beforeFinalFeedbackEnds.phase).toBe('current_chord_completed')
+    expect(beforeFinalFeedbackEnds.attempts.map((attempt) => attempt.startedAtMs)).toEqual([
+      3_000, 18_700, 34_400, 50_100,
+    ])
+    expect(beforeFinalFeedbackEnds.attempts.map((attempt) => attempt.completedAtMs)).toEqual([
+      18_000, 33_700, 49_400, 65_100,
+    ])
+    expect(beforeFinalFeedbackEnds.attempts.map((attempt) => attempt.durationMs)).toEqual([
+      15_000, 15_000, 15_000, 15_000,
+    ])
+    expect(beforeFinalFeedbackEnds.feedbackStartedAtMs).toBe(65_100)
+    expect(beforeFinalFeedbackEnds.totalDurationMs).toBe(62_100)
+
+    const completed = tickPracticeSession(beforeFinalFeedbackEnds, 70_000)
+    expect(completed.phase).toBe('exercise_completed')
+    expect(completed.totalDurationMs).toBe(62_100)
+    expect(completed.lastUpdatedAtMs).toBe(70_000)
+  })
+
   it('holds completion feedback for 700 ms, then moves through every target and ends after the final feedback', () => {
     let session = recognizing()
     session = completeCurrent(session, 3_000)

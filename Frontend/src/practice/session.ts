@@ -69,43 +69,49 @@ function currentAttempt(session: PracticeSession): PracticeTargetAttempt {
 function finishCurrentAttempt(
   session: PracticeSession,
   status: Extract<PracticeTargetStatus, 'success' | 'timed_out' | 'skipped'>,
-  nowMs: number,
+  completedAtMs: number,
+  observedAtMs = completedAtMs,
 ): PracticeSession {
   const attempt = currentAttempt(session)
   if (attempt.startedAtMs === null) throw new Error('Cannot finish an unstarted practice target')
   const durationMs = status === 'timed_out'
     ? TARGET_TIMEOUT_MS
-    : nowMs - attempt.startedAtMs
+    : completedAtMs - attempt.startedAtMs
   const isLastTarget = session.currentTargetIndex === session.attempts.length - 1
   const totalDurationMs = isLastTarget && session.recognizingStartedAtMs !== null
-    ? nowMs - session.recognizingStartedAtMs
+    ? completedAtMs - session.recognizingStartedAtMs
     : session.totalDurationMs
 
   return {
     ...session,
     phase: 'current_chord_completed',
-    lastUpdatedAtMs: nowMs,
+    lastUpdatedAtMs: observedAtMs,
     attempts: replaceAttempt(session.attempts, session.currentTargetIndex, {
       status,
-      completedAtMs: nowMs,
+      completedAtMs,
       durationMs,
     }),
-    feedbackStartedAtMs: nowMs,
-    finishedAtMs: isLastTarget ? nowMs : null,
+    feedbackStartedAtMs: completedAtMs,
+    finishedAtMs: isLastTarget ? completedAtMs : null,
     totalDurationMs,
     ...resetRecognitionTracking(),
   }
 }
 
-function startTarget(session: PracticeSession, nowMs: number, targetIndex: number): PracticeSession {
+function startTarget(
+  session: PracticeSession,
+  startedAtMs: number,
+  targetIndex: number,
+  observedAtMs = startedAtMs,
+): PracticeSession {
   return {
     ...session,
     phase: 'recognizing',
-    lastUpdatedAtMs: nowMs,
+    lastUpdatedAtMs: observedAtMs,
     currentTargetIndex: targetIndex,
     attempts: replaceAttempt(session.attempts, targetIndex, {
       status: 'active',
-      startedAtMs: nowMs,
+      startedAtMs,
       completedAtMs: null,
       durationMs: null,
     }),
@@ -113,6 +119,40 @@ function startTarget(session: PracticeSession, nowMs: number, targetIndex: numbe
     finishedAtMs: null,
     ...resetRecognitionTracking(),
   }
+}
+
+function timeoutDeadline(session: PracticeSession): number | null {
+  const attempt = currentAttempt(session)
+  return attempt.startedAtMs === null ? null : attempt.startedAtMs + TARGET_TIMEOUT_MS
+}
+
+function finishTimeoutIfDue(session: PracticeSession, nowMs: number): PracticeSession | null {
+  if (session.phase !== 'recognizing') return null
+  const deadlineMs = timeoutDeadline(session)
+  return deadlineMs !== null && nowMs >= deadlineMs
+    ? finishCurrentAttempt(session, 'timed_out', deadlineMs, nowMs)
+    : null
+}
+
+function catchUpTimedTransitions(session: PracticeSession, nowMs: number): PracticeSession {
+  let next = session
+  const maximumTransitions = (session.attempts.length * 2) + 1
+  for (let transitionCount = 0; transitionCount < maximumTransitions; transitionCount += 1) {
+    if (next.phase === 'recognizing') {
+      const timedOut = finishTimeoutIfDue(next, nowMs)
+      if (timedOut === null) return next
+      next = timedOut
+      continue
+    }
+    if (next.phase !== 'current_chord_completed' || next.feedbackStartedAtMs === null) return next
+    const feedbackEndsAtMs = next.feedbackStartedAtMs + FEEDBACK_MS
+    if (nowMs < feedbackEndsAtMs) return next
+    if (next.currentTargetIndex === next.attempts.length - 1) {
+      return { ...next, phase: 'exercise_completed', lastUpdatedAtMs: nowMs }
+    }
+    next = startTarget(next, feedbackEndsAtMs, next.currentTargetIndex + 1, nowMs)
+  }
+  return next
 }
 
 export function createPracticeSession(preset: PracticePreset, nowMs: number): PracticeSession {
@@ -139,20 +179,9 @@ export function tickPracticeSession(session: PracticeSession, nowMs: number): Pr
   let next = withTime(session, nowMs)
   if (next.phase === 'countdown' && nowMs - next.createdAtMs >= COUNTDOWN_MS) {
     next = startTarget({ ...next, recognizingStartedAtMs: nowMs }, nowMs, 0)
-  } else if (next.phase === 'recognizing') {
-    const attempt = currentAttempt(next)
-    if (attempt.startedAtMs !== null && nowMs - attempt.startedAtMs >= TARGET_TIMEOUT_MS) {
-      next = finishCurrentAttempt(next, 'timed_out', nowMs)
-    }
-  } else if (next.phase === 'current_chord_completed' && next.feedbackStartedAtMs !== null
-      && nowMs - next.feedbackStartedAtMs >= FEEDBACK_MS) {
-    if (next.currentTargetIndex === next.attempts.length - 1) {
-      next = { ...next, phase: 'exercise_completed', lastUpdatedAtMs: nowMs }
-    } else {
-      next = startTarget(next, nowMs, next.currentTargetIndex + 1)
-    }
+    return next
   }
-  return next
+  return catchUpTimedTransitions(next, nowMs)
 }
 
 export function applyPracticeRecognition(
@@ -164,10 +193,9 @@ export function applyPracticeRecognition(
   next = { ...next, currentRecognition: { ...event } }
   if (next.phase !== 'recognizing') return next
 
+  const timedOut = finishTimeoutIfDue(next, nowMs)
+  if (timedOut !== null) return timedOut
   const attempt = currentAttempt(next)
-  if (attempt.startedAtMs !== null && nowMs - attempt.startedAtMs >= TARGET_TIMEOUT_MS) {
-    return finishCurrentAttempt(next, 'timed_out', nowMs)
-  }
   const targetMatches = event.recognized && event.signalState === 'stable' && event.label === attempt.targetLabel
   if (targetMatches) {
     const canContinue = next.lastCorrectAtMs !== null
@@ -208,7 +236,8 @@ export function applyPracticeRecognition(
 
 export function skipCurrentChord(session: PracticeSession, nowMs: number): PracticeSession {
   const next = withTime(session, nowMs)
-  return next.phase === 'recognizing' ? finishCurrentAttempt(next, 'skipped', nowMs) : next
+  if (next.phase !== 'recognizing') return next
+  return finishTimeoutIfDue(next, nowMs) ?? finishCurrentAttempt(next, 'skipped', nowMs)
 }
 
 export const PRACTICE_TIMING = Object.freeze({
