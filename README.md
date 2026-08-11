@@ -4,7 +4,7 @@
 
 SmartTuner 是一个面向吉他与钢琴学习者的网页端音频分析系统。当前代码已提供吉他实时调音、钢琴单音识别、24 类大/小三和弦识别，以及本地化的和弦练习闭环（预设、评分、历史和实时页面）。Stage 5 的功能实现与自动化验收通过；真实浏览器流程与真实和弦音频验收仍待执行，不能由 Vitest/jsdom 外推。
 
-第一次阅读代码时，先看 [SmartTuner 从零实现导读](docs/IMPLEMENTATION_GUIDE.md)；阶段范围与验收条件见 [PROJECT_PLAN.md](PROJECT_PLAN.md)。
+第一次阅读代码时，先看 [SmartTuner 从零实现导读](docs/IMPLEMENTATION_GUIDE.md)；新电脑安装见[从零安装说明](docs/INSTALLATION.md)，阶段范围与验收条件见 [PROJECT_PLAN.md](PROJECT_PLAN.md)。
 
 ## 当前基线
 
@@ -67,7 +67,7 @@ SmartTuner 是一个面向吉他与钢琴学习者的网页端音频分析系统
 | 音频设备列表 | `python scripts/list_audio_devices.py` | 退出码 `0`；列出 36 个设备，默认输入设备为 `1` |
 | 前端依赖审计 | `npm ci` | 7 个漏洞（2 moderate、5 high）；phase 0 未修复 |
 
-本轮当前检出使用 Python `3.12.3`、Node `22.16.0` 和 npm `10.9.2`。仓库仍建议使用 Python 3.11；本机活动 Python 环境中的 `librosa` 为 `0.11.0`，而 `Backend/requirements.txt` 要求 `<0.11`，且 `music21` 无法导入。因此，本轮不代表从空环境按依赖清单安装成功。
+Phase 0 当时使用 Python `3.12.3`、Node `22.16.0` 和 npm `10.9.2`；当时的单体依赖清单与活动环境不一致，因此该历史快照本身不代表从空环境安装成功。Stage 6 已另用 Python 3.11 干净环境和拆分后的精确锁完成复装验证，见[从零安装说明](docs/INSTALLATION.md)；这里保留旧描述是为了让阶段证据可追溯。
 
 **Stage 0 状态：通过。** 完整后端测试与前端生产构建均已在最终实现上通过。PyTorch DLL、依赖漂移、前端审计警告以及真实乐器/浏览器验收仍是后续工作，不能因本阶段通过而视为解决。
 
@@ -186,24 +186,26 @@ SmartTuner/
 
 ## 技术栈
 
-- 后端：Python（仓库推荐 3.11）、FastAPI、Uvicorn、NumPy、SciPy、librosa、sounddevice。
+- 后端：Python 3.11、FastAPI、Uvicorn、NumPy、SciPy、librosa；`sounddevice` 只属于可选本机录音诊断。
 - 音频算法：YIN 单音检测、STFT 功率谱、12 维色度、三和弦模板余弦排序、窗口投票与切换滞回、短时音频处理、频率—MIDI—音名映射和音分误差计算。
 - 前端：Vue 3、TypeScript、Vite、Pinia、Element Plus。
 - 通信：WebSocket 传输单声道 `float32 little-endian` PCM 音频流。
 
 ## 环境准备
 
-建议使用 Python 3.11 和 Node.js 18 或更高版本。以下命令是仓库的安装方式，不是本次 phase 0 已完成的从零安装证明。
+建议使用 Python 3.11 和 Node.js 18 或更高版本。Stage 6 已用 Python `3.11.15` 在空环境复装产品锁与开发锁；完整步骤、依赖分层和证据边界见[从零安装说明](docs/INSTALLATION.md)。
 
 ### 后端依赖
 
-在 `Backend` 目录执行：
+从仓库根目录执行可复现产品安装：
 
 ```powershell
-python -m pip install -r requirements.txt
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r .\Backend\requirements-py311-runtime-lock.txt
+.\.venv\Scripts\python.exe -m pip check
 ```
 
-如需 CUDA 版 PyTorch，请按 `Backend/requirements.txt` 中的说明安装与本机 CUDA 版本匹配的版本。当前本机的可选 ML 环境检查仍会在加载 PyTorch 时遇到上述 Windows 动态库错误；该检查不参与完整业务测试收集。
+开发测试改装 `Backend/requirements-py311-dev-lock.txt`。PyTorch/TensorFlow/CREPE、PortAudio 与 Stage 4 历史实验各有独立文件，不能混入产品锁。本机旧 Anaconda 的 PyTorch 仍可复现 `nvfuser_codegen.dll / WinError 126`；请按安装文档在独立环境中依据官方选择器修复，该可选问题不参与浏览器产品测试收集。
 
 ### 前端依赖
 

@@ -1,0 +1,10 @@
+# Direct dependencies for the FastAPI + browser WebSocket product path.
+# These versions are verified together on CPython 3.11 in Stage 6.
+fastapi==0.141.1
+uvicorn[standard]==0.52.1
+numpy==1.26.4
+scipy==1.13.1
+librosa==0.11.0
+soundfile==0.14.0
+pydantic==2.13.4
+websockets==16.1

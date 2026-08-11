@@ -39,6 +39,29 @@ from app.music.note_converter import NoteInfo, midi_to_frequency, midi_to_note_n
 from scripts.generate_synthetic_piano_fixture import generate_fixture
 
 
+def _locked_stage4_identity() -> dict[str, object]:
+    """Build a canonical evidence identity for validator-focused unit tests."""
+    packages = environment_module.stage4_locked_packages()
+    return {
+        "python_implementation": "CPython",
+        "python_version": environment_module.EXPECTED_PYTHON,
+        "expected_python_version": environment_module.EXPECTED_PYTHON,
+        "system": environment_module.EXPECTED_SYSTEM,
+        "pointer_bits": environment_module.EXPECTED_POINTER_BITS,
+        "platform": "unit-test-stage4-lock",
+        "machine": "AMD64",
+        "processor": "unit-test",
+        "lock_file": "Backend/requirements-stage4-lock.txt",
+        "lock_sha256": hashlib.sha256(
+            environment_module.STAGE4_LOCK_PATH.read_bytes()
+        ).hexdigest(),
+        "package_count": len(packages),
+        "installed_packages": packages,
+        "environment_matches_lock": True,
+        "mismatches": [],
+    }
+
+
 def _write_wav(path: Path, *, sample_rate: int = 8000) -> None:
     samples = np.arange(sample_rate, dtype=np.float64)
     audio = (0.25 * np.sin(2 * np.pi * 440.0 * samples / sample_rate)).astype(
@@ -1018,6 +1041,11 @@ def test_raw_result_validator_rejects_stale_summary_and_confusion(
         "app.evaluation.piano.PianoRecognizer",
         lambda sample_rate: _Recognizer(_note(69)),
     )
+    monkeypatch.setattr(
+        runner_module,
+        "stage4_environment_identity",
+        _locked_stage4_identity,
+    )
     evaluate_manifest(manifest, "test", output)
     summary_path = output / "summary.json"
     confusion_path = output / "confusion_matrix.csv"
@@ -1086,6 +1114,11 @@ def test_raw_result_validator_compares_environment_to_repository_lock(
     monkeypatch.setattr(
         "app.evaluation.piano.PianoRecognizer",
         lambda sample_rate: _Recognizer(_note(69)),
+    )
+    monkeypatch.setattr(
+        runner_module,
+        "stage4_environment_identity",
+        _locked_stage4_identity,
     )
     evaluate_manifest(manifest, "test", output)
     summary_path = output / "summary.json"

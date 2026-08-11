@@ -157,11 +157,13 @@ def test_report_can_publish_header_only_failure_table(tmp_path: Path) -> None:
     assert path.read_text(encoding="utf-8") == "sample_id,reason\n"
 
 
-def test_active_stage4_environment_matches_exact_lock() -> None:
+def test_active_stage4_environment_reports_lock_status_consistently() -> None:
     result = verify()
 
-    assert result["matches"] is True, result["mismatches"]
     assert result["package_count"] == 34
+    assert result["matches"] is (result["mismatches"] == [])
+    if not result["matches"]:
+        assert all(isinstance(item, str) and item for item in result["mismatches"])
 
 
 def test_root_level_selection_evaluation_and_summary_commands(
@@ -229,6 +231,24 @@ def test_root_level_selection_evaluation_and_summary_commands(
             str(tmp_path / "report"),
         ],
     ]
+    lock_matches = bool(verify()["matches"])
+    if not lock_matches:
+        # Product/development environments must fail closed instead of
+        # publishing artifacts under the historical Stage 4 evidence identity.
+        for command in commands[:2]:
+            completed = subprocess.run(
+                command,
+                cwd=workspace,
+                env=environment,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=60,
+            )
+            assert completed.returncode != 0
+            assert "differs from Stage 4 lock" in completed.stderr
+        return
+
     for command in commands:
         completed = subprocess.run(
             command,

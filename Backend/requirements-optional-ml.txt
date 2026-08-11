@@ -1,0 +1,11 @@
+# Optional offline research/diagnostic stack. None of these packages are loaded
+# by the FastAPI/YIN/STFT browser product path.
+#
+# Native Windows TensorFlow 2.15 uses CPU for this project; CREPE is offline
+# only. PyTorch/CUDA must be installed separately from the official wheel index
+# matching the local driver, so it is deliberately not pinned into this file.
+tensorflow>=2.15,<2.16
+crepe>=0.0.16
+pandas>=2.2,<3
+scikit-learn>=1.5,<2
+music21>=9,<10

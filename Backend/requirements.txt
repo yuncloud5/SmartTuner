@@ -1,44 +1,5 @@
-# ============================================================
-# SmartTuner Backend Dependencies
-# Python 3.11 + Windows + CUDA 12.4 Environment
-# ============================================================
-
-# === 1. 深度学习框架 (PyTorch) ===
-# PyTorch 必须通过官方指定命令安装以支持 CUDA 12.4，pip 直接装默认是 CPU 版。
-# 请在终端手动执行：
-# pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu124
-# torch>=2.6.0
-# torchvision>=0.21.0
-# torchaudio>=2.6.0
-
-# === 2. 音频处理核心 ===
-librosa>=0.11.0,<0.12.0   # Stage 4 实验与产品回归使用 0.11.x；精确实验环境见 requirements-stage4-lock.txt
-soundfile                  # librosa 后端依赖，比 audioread 更稳
-sounddevice                # 实时麦克风采集 (PortAudio)
-scipy                      # 信号处理基础库
-numpy<2.0                  # ⚠️ 强制锁定：librosa/crepe 在 numpy>=2.0 下会报错
-
-# === 3. 高精度音高检测 (Crepe + TensorFlow) ===
-# ⚠️ Windows 环境特别说明：
-# TensorFlow >= 2.11 已移除 Windows GPU 支持，crepe 将自动降级为 CPU 推理。
-# 实时调音建议使用 librosa.yin()，crepe 仅用于离线高精度分析。
-tensorflow>=2.15,<2.16     # 锁定 TF 版本防止自动升级到不兼容的新版
-crepe>=0.0.16              # 依赖 TF，安装时会自动拉取 tensorflow
-
-# === 4. Web 后端服务 ===
-fastapi>=0.115.0           # 异步高性能 API 框架
-uvicorn[standard]>=0.34.0  # ASGI 服务器，standard 包含 httptools/uvloop
-python-multipart           # FastAPI 接收文件上传必需
-websockets>=14             # 实时音频流传输协议；诊断脚本使用 websockets.asyncio 客户端
-
-# === 5. 数据处理、评估与工具 ===
-pandas                     # 数据集管理
-matplotlib                 # 训练曲线/频谱图可视化 (仅调试用)
-scikit-learn>=1.5.0        # SVM/KNN Baseline 对比实验
-pydantic>=2.0              # API 数据验证
-music21                    # 乐理分析 (和弦命名/转调)
-
-# === 6. 可选依赖 (按需取消注释) ===
-# mido                     # MIDI 文件读写/虚拟端口
-pytest                   # 单元测试框架
-httpx2                   # FastAPI/Starlette TestClient 测试依赖
+# SmartTuner browser product runtime.
+#
+# Development, tests and optional native/ML diagnostics are intentionally split
+# out so a server install does not require PortAudio, TensorFlow or CUDA.
+-r requirements-runtime.txt

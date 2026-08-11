@@ -27,7 +27,10 @@ from app.evaluation.manifest import (
     verified_audio_set_identity,
 )
 from app.evaluation.metrics import classification_metrics
-from app.evaluation.publication import staged_output_directory
+from app.evaluation.publication import (
+    staged_output_directory,
+    validate_output_directory,
+)
 
 
 SAMPLE_RATE = 16_000
@@ -85,8 +88,9 @@ def _write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
 def select_candidates(
     manifest: Path, output: Path, overwrite: bool = False
 ) -> dict[str, Any]:
-    environment = require_stage4_environment()
     workspace_root = Path(__file__).resolve().parents[2]
+    validate_output_directory(output, workspace_root)
+    environment = require_stage4_environment()
     with staged_output_directory(
         output,
         overwrite=overwrite,

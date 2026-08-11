@@ -12,6 +12,7 @@
 相关文档：
 
 - [README](../README.md)：安装、启动、接口和当前验证快照。
+- [从零安装说明](INSTALLATION.md)：Python 3.11 产品/开发锁、可选依赖边界和运行探针。
 - [项目计划](../PROJECT_PLAN.md)：Stage 0 到 Stage 7 的范围与验收条件。
 - [可复现评估契约](../experiments/README.md)：清单、指标和结果文件的精确定义。
 - [钢琴真实乐器验收协议](acceptance/PIANO_REAL_INSTRUMENT_ACCEPTANCE.md)：实机执行步骤与空白记录表。
@@ -91,6 +92,18 @@ flowchart LR
 ```
 
 离线评估复用产品识别器，不复制一套`专门为跑分服务`的 YIN 或和弦分类器。这样，评估数字对应的才是产品算法。
+
+### 1.4 依赖边界也是产品架构
+
+浏览器负责采集麦克风 PCM，FastAPI 只接收字节并运行 YIN/STFT，所以服务进程不应该因为本机没有 PortAudio、TensorFlow 或 CUDA 而无法导入。Stage 6 将依赖拆成产品运行、开发测试、本机录音和离线 ML 四层；`app.audio` 也把 `AudioRecorder` 改成属性首次访问时才加载。其编写逻辑是：
+
+1. `import app.main` 只沿产品实时链加载核心包，不触碰设备驱动或大型研究框架。
+2. 旧代码仍可写 `from app.audio import AudioRecorder`；Python 的模块级 `__getattr__` 在这次显式访问时才导入 `sounddevice`，保持调用兼容。
+3. `requirements-runtime.txt` 固定有意选择的直接依赖，`requirements-py311-runtime-lock.txt` 再固定全部传递闭包，分别服务于升级审查和精确复现。
+4. 测试/报告、PortAudio 和 ML 依赖各自独立；它们失败时报告对应能力不可用，不把浏览器产品误判为不能启动。
+5. Stage 4 的历史实验锁保持独立，因为更换它会改变已经发布数字的环境身份。
+
+这个拆分还改善调试：如果服务导入失败，先查 runtime 锁；如果设备枚举失败，再查 optional-audio；如果 `nvfuser_codegen.dll` 失败，只处理隔离的 PyTorch 环境。原来把所有依赖混在一个文件里，会让任何一层的原生库问题看起来像整个系统故障。
 
 ## 2. 读代码前必须懂的五个概念
 

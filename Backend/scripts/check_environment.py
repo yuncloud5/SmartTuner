@@ -27,6 +27,13 @@ def _load_module(name: str) -> ModuleType:
 def _describe_load_failure(label: str, error: ImportError | OSError) -> None:
     print(f"  [FAIL] 无法加载 {label}: {error}")
     print("         请检查该依赖及其本机 DLL/运行时是否与当前 Python 环境兼容。")
+    if label == "PyTorch":
+        # PyTorch is an optional research comparison, not a transitive server
+        # dependency.  Keeping the repair hint here prevents users from trying
+        # to fix a stale global Conda install by changing the product lock.
+        print("         浏览器产品链不依赖 PyTorch；请在独立环境中修复或安装它。")
+        print("         安装命令应由 https://pytorch.org/get-started/locally/ 按 CPU/CUDA 选择。")
+        print("         Windows DLL 排障见 https://docs.pytorch.org/docs/main/notes/windows.html")
 
 
 def _print_optional_version(name: str, package_name: str, loader: ModuleLoader) -> bool:

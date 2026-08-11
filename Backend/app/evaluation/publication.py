@@ -15,7 +15,8 @@ OWNERSHIP_MARKER = ".smarttuner-artifact-owner.json"
 OWNERSHIP_SCHEMA = "smarttuner-generated-artifact-directory-v1"
 
 
-def _validated_output(output: str | Path, workspace_root: Path) -> Path:
+def validate_output_directory(output: str | Path, workspace_root: Path) -> Path:
+    """Resolve a generated-artifact target and reject protected locations."""
     raw = str(output).strip()
     if raw in {"", ".", ".."}:
         raise ValueError("output must be an explicit non-root artifact directory")
@@ -68,7 +69,7 @@ def staged_output_directory(
     generator: str,
 ) -> Iterator[Path]:
     """Build in a sibling directory, then replace the complete artifact set."""
-    target = _validated_output(output, workspace_root)
+    target = validate_output_directory(output, workspace_root)
     ownership = _expected_ownership(generator)
     target_existed = target.exists()
     if target.exists() and not overwrite:

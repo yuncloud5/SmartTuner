@@ -39,7 +39,10 @@ from app.evaluation.manifest import (
     verified_audio_set_identity,
 )
 from app.evaluation.metrics import classification_metrics
-from app.evaluation.publication import staged_output_directory
+from app.evaluation.publication import (
+    staged_output_directory,
+    validate_output_directory,
+)
 from app.realtime.chord_stabilizer import ChordStabilizer
 from app.realtime.stabilizer import SignalState
 
@@ -499,8 +502,12 @@ def _plots(output: Path, summary: dict[str, Any]) -> None:
 def run_experiments(
     manifest: Path, output: Path, overwrite: bool = False
 ) -> dict[str, Any]:
-    environment = require_stage4_environment()
     workspace_root = Path(__file__).resolve().parents[2]
+    # Path safety is independent of the expensive, exact Stage 4 environment
+    # gate. Reject protected targets first so every supported Python environment
+    # gets the same non-destructive behavior.
+    validate_output_directory(output, workspace_root)
+    environment = require_stage4_environment()
     with staged_output_directory(
         output,
         overwrite=overwrite,

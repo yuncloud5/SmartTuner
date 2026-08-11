@@ -42,6 +42,15 @@ def test_audio_device_diagnostic_import_is_silent_and_does_not_load_sounddevice(
     assert result.stderr == ""
 
 
+def test_core_audio_package_import_does_not_load_optional_sounddevice() -> None:
+    """The browser/server product path must not require PortAudio at import time."""
+    result = _run_fresh_import("app.audio", "sounddevice")
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == ""
+    assert result.stderr == ""
+
+
 def test_environment_diagnostic_reports_broken_torch_without_traceback(capsys) -> None:
     from scripts import check_environment
 
@@ -52,6 +61,8 @@ def test_environment_diagnostic_reports_broken_torch_without_traceback(capsys) -
     captured = capsys.readouterr()
     assert "PyTorch" in captured.out
     assert "WinError 126" in captured.out
+    assert "浏览器产品链不依赖 PyTorch" in captured.out
+    assert "pytorch.org/get-started/locally" in captured.out
     assert "traceback" not in captured.out.lower()
     assert captured.err == ""
 
