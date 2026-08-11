@@ -588,7 +588,7 @@ WebSocket 主协议是单声道 `float32 little-endian` 二进制。吉他连接
 - [App.vue](../Frontend/src/App.vue)
 - [router/index.ts](../Frontend/src/router/index.ts)
 
-`main.ts` 创建 Vue 应用，安装 Pinia、Vue Router 和 Element Plus。`App.vue` 只提供路由出口。当前路由有：
+`main.ts` 创建 Vue 应用并安装 Pinia、Vue Router；Element Plus 不再整库 `app.use()`，只注册模板实际使用的 `ElButton` 与 `ElAlert`，并只加载 base/button/alert CSS。`App.vue` 只提供路由出口。当前路由有：
 
 - `/`：吉他调音；
 - `/piano`：钢琴单音；
@@ -597,7 +597,9 @@ WebSocket 主协议是单声道 `float32 little-endian` 二进制。吉他连接
 
 路由使用 history 模式。以后生产部署时，Web 服务器必须把未知前端路径回退到 `index.html`，否则直接刷新 `/piano`、`/chord` 或 `/practice` 会得到 404。
 
-`/`、`/piano` 和 `/chord` 当前仍同步导入；只有 `/practice` 使用路由动态 `import()` 懒加载，构建会生成独立 Practice chunk。原有主 index chunk 仍超过 500 kB，Vite 警告尚未解决，Stage 6 应评估更细的代码分割。
+四个页面都使用路由动态 `import()`。访问首页时只取得入口、框架和当前页面所需 chunk，钢琴、和弦与练习代码按导航加载。未使用的 Axios 包装器和 ECharts 依赖已经删除；这比只写 `manualChunks` 更直接，因为它同时缩小安装面和漏洞面。
+
+生产构建最后执行 `scripts/check-bundle-size.mjs`：它遍历 `dist/assets` 的每个 JavaScript/CSS 文件，以同一份字节计算 raw 与 gzip 大小；单个 JS 的门槛为 `500/180 KiB`，单个 CSS 为 `150/40 KiB`。找不到 JavaScript 或任一资产越界都会让构建失败。Stage 6 当前主入口为 `135.57 kB`（gzip `51.60 kB`），不再依靠调高 Vite 警告阈值。脚本自己的测试覆盖正常资产、超 raw 预算和缺少 JS 三种边界。
 
 ### 5.2 浏览器麦克风采集
 
@@ -1189,7 +1191,7 @@ python -m scripts.check_live_websockets --host 127.0.0.1 --port 8000
 脚本先检查健康接口，再向真实 TCP WebSocket 发送浏览器同形状的 `2048` 样本、`float32 little-endian` 合成帧。单音部分严格验证标准调弦 D2、Drop D 的 D2、钢琴 A0 和钢琴 A4：除预期音名/目标外，还检查完整稳定响应字段、JSON 类型、有限数值、`3–5` 个稳定样本、首次稳定结果的 ±4 cents 状态语义，以及频率、目标频率和音分之间一致。C major 探针会一直发送到和弦响应达到 stable，再检查根音、性质、规范标签、前三候选、拒识字段、分析窗口、3–5 票、稳定度和不清屏语义。`2026-08-02` Stage 3 当前实现已在 16/48/96 kHz 的临时 Uvicorn 进程上跑过这五条探针。它没有请求麦克风权限或听取真实乐器，所以只能作为 L3 合成链路证据。
 
 仓库记录的 `305 passed` 是 Stage 0 快照，Stage 1 在加入前端生命周期工作后曾为
-`348 passed`，加入严格 L3 smoke 契约测试后曾为 `404 passed`，采样率感知窗口回归后为 `439 passed`；Stage 2 最终完整回归为 `497 passed, 4 warnings`。Stage 3 完整回归曾为 `522 passed, 4 warnings`；Stage 4 审查修复后为 `580 passed, 6 warnings`，本轮 Stage 5 完整后端回归仍为 `580 passed, 6 warnings`。Stage 4 的前端 `67 passed`、V8 Statements/Lines `91.73%`、Branches `86.71%`、Functions `87.50%` 是历史快照；本轮前端为 `14` 文件、`131 passed`，V8 Statements/Lines `92.71%`、Branches `88.26%`、Functions `91.27%`，生产构建通过，输出独立 Practice chunk `24.43 kB`，主 chunk 仍有 `>500 kB` 警告。Stage 3 又用 Python 标准库 trace 聚焦稳定器和和弦 API 的 27 项测试，得到 `chord_stabilizer.py 99%`、和弦 REST `95%`、和弦 WS `89%`；Stage 4 的 85 项聚焦 trace 得到 `ChordRecognizer 84%`、Stage 4 CQT `93%`、`PianoEvaluator 100%`、`PianoRecognizer 90%`、evaluation runner `93%`。Stage 2 的 `app.chord.* 84%–97%` 是当时分类链口径；当前环境没有 `pytest-cov/coverage.py`，因此不能把不同阶段的 trace 与前端 V8 覆盖率混写。
+`348 passed`，加入严格 L3 smoke 契约测试后曾为 `404 passed`，采样率感知窗口回归后为 `439 passed`；Stage 2 最终完整回归为 `497 passed, 4 warnings`。Stage 3 完整回归曾为 `522 passed, 4 warnings`；Stage 4 审查修复后为 `580 passed, 6 warnings`，Stage 5 完整后端回归为 `580 passed, 6 warnings`。Stage 4 的前端 `67 passed`、V8 Statements/Lines `91.73%`、Branches `86.71%`、Functions `87.50%` 与 Stage 5 的 `14` 文件、`131 passed`、Statements/Lines `92.71%` 都是历史快照。Stage 6 升级到 Vitest `4.1.10` 后为 `15` 文件、`134 passed`；新版 AST remapping 口径为 Statements `87.15%`、Branches `81.77%`、Functions `87.38%`、Lines `88.95%`，不能把数值下降误写成少测了功能。生产主入口由 Stage 5 的 `1066.15 kB` 降为 `135.57 kB`，预算门槛通过且 audit 为 0。Stage 3 又用 Python 标准库 trace 聚焦稳定器和和弦 API 的 27 项测试，得到 `chord_stabilizer.py 99%`、和弦 REST `95%`、和弦 WS `89%`；Stage 4 的 85 项聚焦 trace 得到 `ChordRecognizer 84%`、Stage 4 CQT `93%`、`PianoEvaluator 100%`、`PianoRecognizer 90%`、evaluation runner `93%`。这些 Python trace 与前端 V8 覆盖率也不能混写。
 
 ## 8. 出问题时按数据流调试
 
@@ -1458,11 +1460,10 @@ store 把 `tick`、识别事件和 `skip` 交给纯函数；`session.finishedAtM
 9. YIN 没有置信度或 voiced probability，异常统一变成无音高。
 10. 吉他和钢琴 REST 仍在异步端点中执行同步 CPU 分析；和弦接口已用工作线程隔离，但三者尚未统一。
 11. `/api/tuning/health` 只证明路由能响应，不证明检测器、依赖或设备健康。
-12. `AudioRecorder` 属于本机辅助，不在浏览器产品路径，但包级导入仍会带来 `sounddevice` 耦合。
-13. 前端 Axios 包装器和 ECharts 当前没有进入主要产品链，可能是遗留依赖。
-14. Python 依赖没有完成 Python 3.11 空环境锁定验证，可选 PyTorch DLL 问题仍在。
-15. 前端依赖审计和超大 chunk 警告仍未解决。
-16. 现有评估输出目录没有跨进程发布锁。
+12. `AudioRecorder` 属于本机辅助，现已惰性导入；显式使用它仍需要 PortAudio 与设备驱动。
+13. Python 3.11 产品/开发锁已通过复装，但本机旧 Anaconda 的可选 PyTorch 仍有 `nvfuser_codegen.dll / WinError 126`；不要把它外推为产品启动失败。
+14. 前端 audit 已归零且 chunk 预算通过；`@vue/test-utils` 仍声明旧 `js-beautify 1.x` 范围，当前通过 `brace-expansion 2.1.4` 安全 override，升级该上游时要复核并移除 override。
+15. 现有评估输出目录没有跨进程发布锁。
 17. 仓库已有 public 数据元信息、清单和量化结果，但不跟踪下载音频；没有新的私有真实乐器录音集。
 18. 钢琴基础实机识别由用户决定按通过推进，但完整 27 音、20 次启停、环境、音分和延迟表仍未完成，不能补造量化值。
 19. 和弦逐窗算法、REST、稳定 WebSocket、前端页面、练习、评分和本地历史已经实现；真实浏览器、真实乐器和弦、刷新恢复与跨浏览器验收尚未完成。

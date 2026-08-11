@@ -11,6 +11,8 @@ Stage 6 在以下组合上执行了干净安装验证：
 - Node.js `22.16.0`；
 - npm `10.9.2`。
 
+Vite 8 的最低 Node 约束是 `20.19+` 或 `22.12+`，仓库也在 `package.json#engines` 固定了同一边界；“任意 Node 20”并不都满足要求。
+
 Python 3.12 仍用于回归既有 Stage 4 精确证据，但新的产品与开发安装以 Python 3.11 为准。请使用 64 位 Python；浏览器端麦克风采集不需要本机 PortAudio、PyTorch、TensorFlow、CREPE 或 CUDA。
 
 ## 2. Python 依赖为什么分层

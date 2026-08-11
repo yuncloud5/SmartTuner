@@ -1,13 +1,13 @@
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
-import * as path from 'path'
+import { fileURLToPath, URL } from 'node:url'
 
 // https://vitejs.dev/config/
 export default defineConfig({
   plugins: [vue()],
   resolve: {
     alias: {
-      '@': path.resolve(__dirname, './src')
+      '@': fileURLToPath(new URL('./src', import.meta.url))
     }
   },
   server: {
@@ -31,7 +31,8 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       reporter: ['text'],
-      all: true,
+      // Vitest 4 removed coverage.all. An explicit include preserves the old
+      // behavior of reporting untested production files as zero coverage.
       include: ['src/**/*.{ts,vue}'],
       exclude: ['src/**/*.test.ts']
     }

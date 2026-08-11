@@ -54,7 +54,12 @@ function installAudioHarness(): AudioHarness {
     configurable: true,
     value: { getUserMedia },
   })
-  vi.stubGlobal('AudioContext', vi.fn(() => context))
+  // Vitest 4 models constructor mocks like JavaScript itself: an arrow cannot
+  // be called with `new`. A named function keeps the production constructor
+  // boundary under test instead of replacing MicrophoneCapture's behavior.
+  vi.stubGlobal('AudioContext', vi.fn(function AudioContextMock() {
+    return context
+  }))
 
   return { context, source, processor, gain, stream, tracks, getUserMedia }
 }

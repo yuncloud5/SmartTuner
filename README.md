@@ -45,7 +45,7 @@ SmartTuner 是一个面向吉他与钢琴学习者的网页端音频分析系统
 - 产品 STFT + 稳定器的后端稳态片段首次 stable P95 最低为 `656.0 ms`，未达到 500 ms；浏览器麦克风、网络和绘制尚未计入。
 - 真实吉他/钢琴和弦、转位/泛音/延音、Chrome/Edge、10 分钟连续运行和完整端到端稳定显示延迟仍未验收。
 - Stage 5 的真实浏览器流程、麦克风权限、真实吉他/外放 C→G→Am→F、刷新后的实际恢复，以及 Chrome/Edge 验收；当前仅自动化模拟通过。
-- 从零依赖安装、Chrome/Edge 跨浏览器验收、最终论文/答辩/演示材料。
+- Stage 6 的 10 分钟系统持续运行、Chrome/Edge 跨浏览器验收，以及最终论文/答辩/演示材料。
 - `experiments/README.md` 记录统一评估契约与 Stage 4 复现命令；公开音频和临时结果目录不跟踪，固定元信息、清单、原始结果副本和图表已纳入仓库。
 
 ## Phase 0 验证快照（2026-07-31）
@@ -193,7 +193,7 @@ SmartTuner/
 
 ## 环境准备
 
-建议使用 Python 3.11 和 Node.js 18 或更高版本。Stage 6 已用 Python `3.11.15` 在空环境复装产品锁与开发锁；完整步骤、依赖分层和证据边界见[从零安装说明](docs/INSTALLATION.md)。
+建议使用 Python 3.11，以及 Node.js `20.19+` 或 `22.12+`。Stage 6 已用 Python `3.11.15` 在空环境复装产品锁与开发锁；完整步骤、依赖分层和证据边界见[从零安装说明](docs/INSTALLATION.md)。
 
 ### 后端依赖
 
@@ -349,5 +349,7 @@ npm run test:coverage
 ```
 
 本轮 Stage 5 自动化结果：后端 `580 passed, 6 warnings`；前端 `14` 个测试文件、`131` 项测试通过；V8 Statements/Lines `92.71%`、Branches `88.26%`、Functions `91.27%`，其中 `Practice.vue` Statements/Lines `99.70%`、Branches `92.02%`、Functions `94.11%`。构建生成独立 `Practice` JavaScript `24.43 kB`（gzip `8.70 kB`），但主 index `1066.15 kB`（gzip `353.01 kB`）仍触发 `>500 kB` 警告。
+
+Stage 6 当前已完成 Python 3.11 产品/开发精确锁复装和前端构建治理：`npm ci` 后 `15` 个测试文件、`134 passed`；Vitest 4 的 AST 覆盖率口径为 Statements `87.15%`、Branches `81.77%`、Functions `87.38%`、Lines `88.95%`。四个页面均按路由懒加载，Element Plus 只引入 Button/Alert，未使用的 Axios/ECharts 已删除；主入口降为 `135.57 kB`（gzip `51.60 kB`），12 个 JS/CSS 资产均通过显式 raw/gzip 预算，`npm audit` 为 `0`。这不改变前述各历史阶段快照，也不替代待执行的 10 分钟、Chrome/Edge 和设备验收。
 
 Stage 5 验收详情见 [和弦练习验收报告](docs/acceptance/STAGE5_CHORD_PRACTICE_ACCEPTANCE.md)，从零实现与排障见[实现导读](docs/IMPLEMENTATION_GUIDE.md)。后续优先进行 Stage 6：干净安装、浏览器/设备验收与性能风险治理；Stage 4 暴露的钢琴、跨演奏者和弦和实时 P95 缺陷仍需在新隔离数据上修复并复测。
