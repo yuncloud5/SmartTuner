@@ -1,10 +1,11 @@
 import { readdir, readFile, stat } from 'node:fs/promises'
-import { resolve } from 'node:path'
+import { relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { gzipSync } from 'node:zlib'
 
 export const DEFAULT_BUDGETS = Object.freeze({
-  javascript: Object.freeze({ rawBytes: 500 * 1024, gzipBytes: 180 * 1024 }),
+  // Vite displays decimal kB, so 500,000 is the exact no-warning boundary.
+  javascript: Object.freeze({ rawBytes: 500_000, gzipBytes: 180 * 1024 }),
   css: Object.freeze({ rawBytes: 150 * 1024, gzipBytes: 40 * 1024 })
 })
 
@@ -18,20 +19,42 @@ function assetKind(filename) {
   return null
 }
 
+async function collectAssetFiles(root, directory = root) {
+  const entries = await readdir(directory, { withFileTypes: true })
+  const files = []
+  for (const entry of entries) {
+    const path = resolve(directory, entry.name)
+    if (entry.isDirectory()) {
+      files.push(...await collectAssetFiles(root, path))
+      continue
+    }
+    // Symlinks are deliberately ignored so a generated output cannot make the
+    // gate read outside dist/assets. Vite emits regular files/directories.
+    if (entry.isFile()) {
+      files.push({
+        path,
+        filename: relative(root, path).replaceAll('\\', '/')
+      })
+    }
+  }
+  return files
+}
+
 export async function inspectBundleDirectory(
   assetsDirectory,
   budgets = DEFAULT_BUDGETS
 ) {
-  const entries = await readdir(assetsDirectory, { withFileTypes: true })
+  const files = await collectAssetFiles(assetsDirectory)
   const assets = []
 
-  for (const entry of entries) {
-    if (!entry.isFile()) continue
-    const kind = assetKind(entry.name)
+  for (const file of files) {
+    const kind = assetKind(file.filename)
     if (!kind) continue
 
-    const path = resolve(assetsDirectory, entry.name)
-    const [metadata, bytes] = await Promise.all([stat(path), readFile(path)])
+    const [metadata, bytes] = await Promise.all([
+      stat(file.path),
+      readFile(file.path)
+    ])
     const gzipBytes = gzipSync(bytes, { level: 9 }).byteLength
     const budget = budgets[kind]
     const violations = []
@@ -42,7 +65,7 @@ export async function inspectBundleDirectory(
       violations.push(`gzip ${formatKiB(gzipBytes)} > ${formatKiB(budget.gzipBytes)}`)
     }
     assets.push({
-      filename: entry.name,
+      filename: file.filename,
       kind,
       rawBytes: metadata.size,
       gzipBytes,
