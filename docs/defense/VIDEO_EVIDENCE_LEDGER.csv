@@ -1,0 +1,14 @@
+shot_id,start_time,end_time,evidence_type,claim,source,status,notes
+S01,,,static,project title,defense PPT,READY,No identity claims until placeholders are filled
+S02,,,static,four implemented function loops,README and implementation guide,READY,Implementation is not device acceptance
+S03,,,static,system architecture,docs/thesis/SYSTEM_ARCHITECTURE.md,READY,
+S04,,,real-device,guitar tuning in Chrome,final manual acceptance,PENDING,Record Standard Drop D and Open G representatives
+S05,,,real-device,piano low mid high notes in Edge,final manual acceptance,PENDING,Only stable readings count
+S06,,,real-device,realtime C G Am F chord behavior,final manual acceptance,PENDING,Show candidate stable and rejection
+S07,,,public-dataset,Isolated 0.9650 versus GuitarSet 0.6102,Stage4 raw summary JSON,READY,Do not generalize 0.9650
+S08,,,real-device,C-G-Am-F practice and history,final manual acceptance,PENDING,Refresh history after completion
+S09,,,synthetic-network,600.094 s 1942/1942 zero errors,Stage6 v2 JSON,READY,L3 only
+S10,,,public-dataset,piano and latency failures,Stage4 raw summary JSON,READY,
+S11,,,real-device,stop releases resources and prevents reconnect,final manual acceptance,PENDING,Wait about five seconds
+S12,,,static,qualified conclusion,thesis draft,READY,
+

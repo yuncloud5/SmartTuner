@@ -1543,3 +1543,31 @@ flowchart LR
 10. 为什么三个结果文件的逐文件原子替换仍不是断电场景下的整体事务？
 
 如果这十个问题都能结合具体文件回答，你已经掌握了 SmartTuner 当前实现的骨架。下一步不应是继续背类名，而是挑一条数据流，用测试和日志亲自走一遍。
+
+## 14. 从零阅读每个功能时，应该沿哪条实现链走
+
+下面不是简单的文件清单，而是每个功能的“编写逻辑 → 数据流 → 调试顺序”。第一次读项目时一次只走一行，不要同时打开所有模块。
+
+| 功能 | 为什么这样拆 | 从入口到结果 | 第一处调试点 |
+| --- | --- | --- | --- |
+| 麦克风采集 | 设备资源必须与页面状态分离，才能处理权限拒绝和幂等停止 | `microphone.ts` → 页面 lifecycle → WS client | AudioContext 实际 sample rate、track 是否 stop |
+| 吉他调音 | 检测频率与调弦目标分离，所有调弦复用同一 YIN | `Tuner.vue` → `stores/tuner.ts` → `/ws/tuner` → `RealTimeTuner` → `TuningEngine` | 原始 RMS、YIN frequency、target_notes 顺序、cents 正负 |
+| 钢琴单音 | 复用单音骨架，但用更长低频窗、MIDI 21–108 和按键稳定化 | `Piano.vue` → `piano.ts` → `/ws/piano` → `PianoRecognizer` → `NoteStabilizer` → `PianoKeyboard.vue` | 实际采样率、analysis window、MIDI 与键位 |
+| 基础和弦 | 多乐音不能靠一个主频，改为功率谱→色度→24 模板→拒识 | `Chord.vue` → `stores/chord.ts` → `/ws/chord` → `features.py` → `classifier.py` → `ChordStabilizer` | chroma 是否集中在和弦音、top1/top2 margin、rejection_reason |
+| 和弦练习 | 声学识别与业务规则分离，状态机才能确定性测试 | `Practice.vue` → `/ws/chord` → `stores/practice.ts` → `session.ts` → `scoring.ts`/`history.ts` | stable 正确事件、单调 nowMs、phase、attempts、storage warning |
+| 公开评测 | 产品代码之外再加不可变数据契约，避免测试泄漏和结果漂移 | manifest → runner/recognizer → predictions → metrics → publication | sample/group/performer split、结果身份 SHA、raw predictions |
+| 系统门禁 | 环境、测试、真实协议、计时、RSS 和进程清理必须形成一个失败链 | `run_stage6_gate.ps1` → Uvicorn → smoke → soak → JSON/Markdown → process guard | 当前 revision、端口所有者、failed_probe、PID create_time |
+
+### 14.1 一个功能的标准实现顺序
+
+SmartTuner 后续加功能时，推荐固定使用七步：先写用户可观察状态和不做什么；再定义纯数据模型；实现无 UI 的核心函数；为边界和失败写测试；接入 REST/WS 并明确有无状态；接入 store 与页面资源生命周期；最后用真实协议、公开数据或实机记录单独验收。这样页面“看起来能用”不会先于错误处理和证据。
+
+### 14.2 为什么不要从页面文字开始改算法
+
+页面一次识别不对，可能发生在五个不同层级：浏览器权限/采样率、PCM 字节、滑动窗口、算法候选、稳定器展示。先在页面把 `signal_state`、候选和错误分清，再查 WebSocket payload，之后才进入识别器。直接调低门限往往只会把拒识变成错误标签，并让合成 smoke 更好看、真实泛化更差。
+
+### 14.3 文档与代码怎样保持一致
+
+功能规则的机器真值应尽量只有一个：练习阈值来自 `PRACTICE_TIMING`，24 类标签来自和弦 model，Stage 4 数字来自 raw summary JSON，Stage 6 数字来自 schema 2 JSON。README、论文、PPT 和本文只引用它们。修改后按顺序同步测试、接口文档、实现导读、论文事实表和答辩材料，不手工创造另一套参数。
+
+完整毕业设计材料的导航见 [交付物索引](DELIVERABLES_INDEX.md)；需求、架构、算法和接口的正式说明分别见 [系统需求](thesis/SYSTEM_REQUIREMENTS.md)、[系统架构](thesis/SYSTEM_ARCHITECTURE.md)、[算法说明](thesis/ALGORITHM_DESIGN.md) 与 [API 文档](API_REFERENCE.md)。
