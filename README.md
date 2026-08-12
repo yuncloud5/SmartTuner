@@ -45,7 +45,7 @@ SmartTuner 是一个面向吉他与钢琴学习者的网页端音频分析系统
 - 产品 STFT + 稳定器的后端稳态片段首次 stable P95 最低为 `656.0 ms`，未达到 500 ms；浏览器麦克风、网络和绘制尚未计入。
 - 真实吉他/钢琴和弦、转位/泛音/延音、Chrome/Edge、真实设备 10 分钟运行和完整端到端稳定显示延迟仍未验收；合成 PCM + 真实 HTTP/WebSocket 的 600 秒单进程运行已单独通过。
 - Stage 5 的真实浏览器流程、麦克风权限、真实吉他/外放 C→G→Am→F、刷新后的实际恢复，以及 Chrome/Edge 验收；当前仅自动化模拟通过。
-- Stage 6 的 Chrome/Edge 跨浏览器与真实设备集中验收，以及最终论文/答辩/演示材料。
+- Stage 6 的 Chrome/Edge 跨浏览器与真实设备集中验收，以及基于该验收镜头剪辑的最终真实设备演示视频。论文内容稿、需求/架构/算法/API/测试文档、答辩 PPT、讲稿、分镜和录制清单已经生成，见[毕业设计交付物索引](docs/DELIVERABLES_INDEX.md)。
 - `experiments/README.md` 记录统一评估契约与 Stage 4 复现命令；公开音频和临时结果目录不跟踪，固定元信息、清单、原始结果副本和图表已纳入仓库。
 
 ## Phase 0 验证快照（2026-07-31）
@@ -352,4 +352,4 @@ npm run test:coverage
 
 Stage 6 当前已完成 Python 3.11 产品/开发精确锁复装、前端构建治理、系统门禁 v2 和应用内浏览器自动静态检查。正式门禁在干净提交 `dd2e6f3` 上得到后端 `618 passed, 2 warnings`；前端 `15` 个文件、`136 passed`，Vitest 4 AST 覆盖率 Statements `87.15%`、Branches `81.77%`、Functions `87.38%`、Lines `88.95%`。四页面均懒加载，Element Plus 按需，主入口 `135.57 kB`（gzip `51.60 kB`），12 个资源预算通过，`npm audit` 为 0。schema 2 的 L3 合成网络持续运行达到 `600.094 s`、`1942/1942` 五探针轮、`9710` 个稳定响应和零错误；整轮 P50/P95/最大为 `62/78/109 ms`，暖机后 RSS 终点与最大采样均增长 `12365824 bytes`（约 `11.79 MiB`），低于门槛。原始结果保存[机器 JSON](docs/acceptance/evidence/2026-08-12-stage6-system-soak-v2.json)和[人读摘要](docs/acceptance/evidence/2026-08-12-stage6-system-soak-v2.md)。应用内浏览器的四路由、桌面/手机布局、88 键和练习空态通过且控制台零 warning/error；这些自动证据仍不替代 Chrome/Edge、麦克风、真实乐器、UI paint 或端到端稳定显示延迟。
 
-Stage 5 验收详情见 [和弦练习验收报告](docs/acceptance/STAGE5_CHORD_PRACTICE_ACCEPTANCE.md)，Stage 6 当前证据见[系统验收报告](docs/acceptance/STAGE6_SYSTEM_ACCEPTANCE.md)，从零实现与排障见[实现导读](docs/IMPLEMENTATION_GUIDE.md)。自动范围下一步进入 Stage 7 的论文、答辩与演示材料；所有材料齐备后再执行一次 Chrome/Edge/设备集中人工协议。Stage 4 暴露的钢琴、跨演奏者和弦和实时 P95 缺陷仍需如实保留，并只能用新的隔离 holdout 修复复测。
+Stage 5 验收详情见 [和弦练习验收报告](docs/acceptance/STAGE5_CHORD_PRACTICE_ACCEPTANCE.md)，Stage 6 当前证据见[系统验收报告](docs/acceptance/STAGE6_SYSTEM_ACCEPTANCE.md)，从零实现与排障见[实现导读](docs/IMPLEMENTATION_GUIDE.md)。Stage 7 的自动材料已经收敛到[毕业设计交付物索引](docs/DELIVERABLES_INDEX.md)，包括可编辑论文 DOCX、13 页答辩 PPTX、讲稿、演示分镜和证据账本；最终真实设备视频只能在 Chrome/Edge/设备集中人工协议回填后制作。Stage 4 暴露的钢琴、跨演奏者和弦和实时 P95 缺陷已如实进入论文与幻灯片，只能用新的隔离 holdout 修复复测。
