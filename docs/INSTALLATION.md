@@ -115,7 +115,7 @@ $env:PYTHONPATH='.'
 .\scripts\run_stage6_gate.ps1 -Port 18088 -SoakDurationSeconds 3
 ```
 
-小于 600 秒的运行只生成 `stage6-system-soak-quick.json/.md` 并显示 warning，不满足十分钟验收。正式与 quick 原始输出位于被 Git 忽略的 `Backend/results/`；正式验收摘要和固定证据副本位于 `docs/acceptance/`。服务日志强制 UTF-8；脚本结束时只在 PID、创建的 Python 路径、Uvicorn 命令行和端口归属匹配时清理进程。
+小于 600 秒的运行只生成 `stage6-system-soak-quick.json/.md` 并显示 warning，不满足十分钟验收。正式与 quick 原始输出位于被 Git 忽略的 `Backend/results/`；正式验收摘要和固定证据副本位于 `docs/acceptance/`。服务日志强制 UTF-8；脚本结束时必须同时匹配 PID、创建时间、Python 路径及完整 Uvicorn/端口参数。若端口已有监听者，还必须属于该 PID；若启动挂起尚未监听，前四项身份仍允许安全清理本门禁刚创建的进程。
 
 `psutil` 只存在于开发锁中，用来读取已启动 Uvicorn 的 RSS 和识别 PID 复用；产品运行锁不依赖它。五探针周期 P95 是完整合成网络巡检的脚本耗时，不是浏览器 UI 的端到端延迟。
 

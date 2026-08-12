@@ -1,0 +1,716 @@
+{
+  "schema_version": 2,
+  "run_id": "d3feb72073384d4b9cd9df5247ee90f5",
+  "status": "PASS",
+  "evidence_level": "L3_SYNTHETIC_NETWORK",
+  "scope": {
+    "includes": [
+      "running FastAPI health endpoint",
+      "real TCP/WebSocket connections",
+      "synthetic PCM guitar, piano, and chord product paths",
+      "warm-up-separated process RSS sampling"
+    ],
+    "excludes": [
+      "browser and UI paint",
+      "microphone, speaker, and audio device lifecycle",
+      "real instruments and human listening",
+      "Chrome/Edge manual acceptance"
+    ]
+  },
+  "config": {
+    "host": "127.0.0.1",
+    "port": 18091,
+    "sample_rate": 16000,
+    "timeout_seconds": 30.0,
+    "duration_seconds": 600.0,
+    "memory_interval_seconds": 10.0,
+    "cycle_delay_seconds": 0.25,
+    "end_growth_limit_bytes": 67108864,
+    "maximum_sampled_growth_limit_bytes": 134217728
+  },
+  "environment": {
+    "python": "3.11.15",
+    "python_executable": "D:\\SmartTuner\\.worktrees\\phase0-baseline-audit\\.venv\\python.exe",
+    "platform": "Windows-10-10.0.26200-SP0",
+    "server_process": {
+      "pid": 18208,
+      "name": "python.exe",
+      "executable": "D:\\SmartTuner\\.worktrees\\phase0-baseline-audit\\.venv\\python.exe",
+      "create_time_utc": "2026-08-12T02:49:56.285087+00:00"
+    },
+    "repository": {
+      "root": "D:\\SmartTuner\\.worktrees\\phase0-baseline-audit",
+      "revision": "dd2e6f3dcfb75accd0526ae98dafff7ad0266178",
+      "branch": "codex/stage6-system-acceptance",
+      "dirty": false,
+      "changed_path_count": 0
+    }
+  },
+  "started_at_utc": "2026-08-12T02:49:59.705689+00:00",
+  "finished_at_utc": "2026-08-12T02:59:59.899504+00:00",
+  "health": {
+    "status": "ok",
+    "version": "0.1.0"
+  },
+  "warmup": {
+    "passed": true,
+    "duration_seconds": 0.047000000000025466,
+    "probe_names": [
+      "guitar-standard-d2",
+      "guitar-drop-d-d2",
+      "piano-a0",
+      "piano-a4",
+      "chord-c-major"
+    ],
+    "excluded_from_steady_state_metrics": true,
+    "probe_measurements": {
+      "guitar-standard-d2": {
+        "reported_stabilizer_sample_count": 3,
+        "connection_count": 1,
+        "pcm_frame_count_sent": 4,
+        "pcm_sample_count_sent": 8192,
+        "pcm_byte_count_sent": 32768,
+        "analysis_response_count_received": 3,
+        "analysis_window_count_scheduled": 3,
+        "connection_open_ms": 2.8619999998227286,
+        "connected_to_stable_ms": 6.293900000400754,
+        "connection_to_stable_ms": 9.155900000223482,
+        "pcm_duration_sent_ms": 512.0,
+        "backend_analysis_time_ms": [
+          0.9086,
+          0.6899,
+          0.6938
+        ],
+        "client_send_start_to_response_ms": [
+          1.9520999999258493,
+          1.630499999919266,
+          1.791400000001886
+        ]
+      },
+      "guitar-drop-d-d2": {
+        "reported_stabilizer_sample_count": 3,
+        "connection_count": 1,
+        "pcm_frame_count_sent": 4,
+        "pcm_sample_count_sent": 8192,
+        "pcm_byte_count_sent": 32768,
+        "analysis_response_count_received": 3,
+        "analysis_window_count_scheduled": 3,
+        "connection_open_ms": 2.9137000001355773,
+        "connected_to_stable_ms": 5.9258999999656226,
+        "connection_to_stable_ms": 8.8396000001012,
+        "pcm_duration_sent_ms": 512.0,
+        "backend_analysis_time_ms": [
+          0.814,
+          0.7366,
+          0.6888
+        ],
+        "client_send_start_to_response_ms": [
+          1.860699999724602,
+          1.788499999747728,
+          1.5597999999954482
+        ]
+      },
+      "piano-a0": {
+        "reported_stabilizer_sample_count": 3,
+        "connection_count": 1,
+        "pcm_frame_count_sent": 4,
+        "pcm_sample_count_sent": 8192,
+        "pcm_byte_count_sent": 32768,
+        "analysis_response_count_received": 3,
+        "analysis_window_count_scheduled": 3,
+        "connection_open_ms": 2.5376000003234367,
+        "connected_to_stable_ms": 6.2527999998565065,
+        "connection_to_stable_ms": 8.790400000179943,
+        "pcm_duration_sent_ms": 512.0,
+        "backend_analysis_time_ms": [
+          1.0875,
+          0.7615,
+          1.2009
+        ],
+        "client_send_start_to_response_ms": [
+          2.1630999999615597,
+          1.5342000001510314,
+          1.9515999997565814
+        ]
+      },
+      "piano-a4": {
+        "reported_stabilizer_sample_count": 3,
+        "connection_count": 1,
+        "pcm_frame_count_sent": 4,
+        "pcm_sample_count_sent": 8192,
+        "pcm_byte_count_sent": 32768,
+        "analysis_response_count_received": 3,
+        "analysis_window_count_scheduled": 3,
+        "connection_open_ms": 2.8565000002345187,
+        "connected_to_stable_ms": 4.041199999846867,
+        "connection_to_stable_ms": 6.897700000081386,
+        "pcm_duration_sent_ms": 512.0,
+        "backend_analysis_time_ms": [
+          0.8327,
+          0.673,
+          0.8692
+        ],
+        "client_send_start_to_response_ms": [
+          1.3134000000718515,
+          1.0672999997041188,
+          1.3982999998916057
+        ]
+      },
+      "chord-c-major": {
+        "reported_stabilizer_sample_count": 3,
+        "connection_count": 1,
+        "pcm_frame_count_sent": 3,
+        "pcm_sample_count_sent": 6144,
+        "pcm_byte_count_sent": 24576,
+        "analysis_response_count_received": 3,
+        "analysis_window_count_scheduled": 3,
+        "connection_open_ms": 3.0062000000725675,
+        "connected_to_stable_ms": 8.01580000006652,
+        "connection_to_stable_ms": 11.022000000139087,
+        "pcm_duration_sent_ms": 384.0,
+        "backend_analysis_time_ms": [
+          1.8777,
+          1.8047,
+          1.612
+        ],
+        "client_send_start_to_response_ms": [
+          2.8386999997565,
+          2.713299999868468,
+          4.527000000052794
+        ]
+      }
+    }
+  },
+  "measurement": {
+    "requested_duration_seconds": 600.0,
+    "actual_duration_seconds": 600.094,
+    "duration_achieved": true,
+    "cycles_attempted": 1942,
+    "cycles_passed": 1942,
+    "stable_response_count": 9710,
+    "traffic_totals": {
+      "connection_count": 9710,
+      "pcm_frame_count_sent": 36898,
+      "pcm_sample_count_sent": 75567104,
+      "pcm_byte_count_sent": 302268416,
+      "analysis_response_count_received": 29130,
+      "analysis_window_count_scheduled": 29130
+    },
+    "probe_statistics": {
+      "guitar-standard-d2": {
+        "success_count": 1942,
+        "reported_stabilizer_sample_count_total": 5826,
+        "reported_stabilizer_sample_count_min": 3,
+        "reported_stabilizer_sample_count_max": 3,
+        "connection_count_total": 1942,
+        "pcm_frame_count_sent_total": 7768,
+        "pcm_sample_count_sent_total": 15908864,
+        "pcm_byte_count_sent_total": 63635456,
+        "analysis_response_count_received_total": 5826,
+        "analysis_window_count_scheduled_total": 5826,
+        "connection_open_ms": {
+          "count": 1942,
+          "p50_ms": 3.39,
+          "p95_ms": 25.069,
+          "max_ms": 34.911
+        },
+        "connected_to_stable_ms": {
+          "count": 1942,
+          "p50_ms": 6.138,
+          "p95_ms": 7.618,
+          "max_ms": 12.067
+        },
+        "connection_to_stable_ms": {
+          "count": 1942,
+          "p50_ms": 10.045,
+          "p95_ms": 32.006,
+          "max_ms": 42.164
+        },
+        "pcm_duration_sent_ms": {
+          "count": 1942,
+          "p50_ms": 512.0,
+          "p95_ms": 512.0,
+          "max_ms": 512.0
+        },
+        "backend_analysis_time_ms": {
+          "count": 5826,
+          "p50_ms": 0.83,
+          "p95_ms": 1.178,
+          "max_ms": 2.743
+        },
+        "client_send_start_to_response_ms": {
+          "count": 5826,
+          "p50_ms": 1.882,
+          "p95_ms": 2.502,
+          "max_ms": 4.738
+        }
+      },
+      "guitar-drop-d-d2": {
+        "success_count": 1942,
+        "reported_stabilizer_sample_count_total": 5826,
+        "reported_stabilizer_sample_count_min": 3,
+        "reported_stabilizer_sample_count_max": 3,
+        "connection_count_total": 1942,
+        "pcm_frame_count_sent_total": 7768,
+        "pcm_sample_count_sent_total": 15908864,
+        "pcm_byte_count_sent_total": 63635456,
+        "analysis_response_count_received_total": 5826,
+        "analysis_window_count_scheduled_total": 5826,
+        "connection_open_ms": {
+          "count": 1942,
+          "p50_ms": 2.738,
+          "p95_ms": 3.436,
+          "max_ms": 15.452
+        },
+        "connected_to_stable_ms": {
+          "count": 1942,
+          "p50_ms": 6.146,
+          "p95_ms": 7.632,
+          "max_ms": 12.571
+        },
+        "connection_to_stable_ms": {
+          "count": 1942,
+          "p50_ms": 8.83,
+          "p95_ms": 10.793,
+          "max_ms": 20.768
+        },
+        "pcm_duration_sent_ms": {
+          "count": 1942,
+          "p50_ms": 512.0,
+          "p95_ms": 512.0,
+          "max_ms": 512.0
+        },
+        "backend_analysis_time_ms": {
+          "count": 5826,
+          "p50_ms": 0.835,
+          "p95_ms": 1.226,
+          "max_ms": 1.959
+        },
+        "client_send_start_to_response_ms": {
+          "count": 5826,
+          "p50_ms": 1.888,
+          "p95_ms": 2.496,
+          "max_ms": 4.592
+        }
+      },
+      "piano-a0": {
+        "success_count": 1942,
+        "reported_stabilizer_sample_count_total": 5826,
+        "reported_stabilizer_sample_count_min": 3,
+        "reported_stabilizer_sample_count_max": 3,
+        "connection_count_total": 1942,
+        "pcm_frame_count_sent_total": 7768,
+        "pcm_sample_count_sent_total": 15908864,
+        "pcm_byte_count_sent_total": 63635456,
+        "analysis_response_count_received_total": 5826,
+        "analysis_window_count_scheduled_total": 5826,
+        "connection_open_ms": {
+          "count": 1942,
+          "p50_ms": 2.534,
+          "p95_ms": 3.018,
+          "max_ms": 4.598
+        },
+        "connected_to_stable_ms": {
+          "count": 1942,
+          "p50_ms": 5.561,
+          "p95_ms": 6.869,
+          "max_ms": 9.167
+        },
+        "connection_to_stable_ms": {
+          "count": 1942,
+          "p50_ms": 7.959,
+          "p95_ms": 9.687,
+          "max_ms": 12.542
+        },
+        "pcm_duration_sent_ms": {
+          "count": 1942,
+          "p50_ms": 512.0,
+          "p95_ms": 512.0,
+          "max_ms": 512.0
+        },
+        "backend_analysis_time_ms": {
+          "count": 5826,
+          "p50_ms": 0.825,
+          "p95_ms": 1.189,
+          "max_ms": 2.228
+        },
+        "client_send_start_to_response_ms": {
+          "count": 5826,
+          "p50_ms": 1.709,
+          "p95_ms": 2.298,
+          "max_ms": 3.152
+        }
+      },
+      "piano-a4": {
+        "success_count": 1942,
+        "reported_stabilizer_sample_count_total": 5826,
+        "reported_stabilizer_sample_count_min": 3,
+        "reported_stabilizer_sample_count_max": 3,
+        "connection_count_total": 1942,
+        "pcm_frame_count_sent_total": 7768,
+        "pcm_sample_count_sent_total": 15908864,
+        "pcm_byte_count_sent_total": 63635456,
+        "analysis_response_count_received_total": 5826,
+        "analysis_window_count_scheduled_total": 5826,
+        "connection_open_ms": {
+          "count": 1942,
+          "p50_ms": 2.628,
+          "p95_ms": 3.335,
+          "max_ms": 64.751
+        },
+        "connected_to_stable_ms": {
+          "count": 1942,
+          "p50_ms": 4.177,
+          "p95_ms": 5.17,
+          "max_ms": 6.579
+        },
+        "connection_to_stable_ms": {
+          "count": 1942,
+          "p50_ms": 6.731,
+          "p95_ms": 8.282,
+          "max_ms": 68.698
+        },
+        "pcm_duration_sent_ms": {
+          "count": 1942,
+          "p50_ms": 512.0,
+          "p95_ms": 512.0,
+          "max_ms": 512.0
+        },
+        "backend_analysis_time_ms": {
+          "count": 5826,
+          "p50_ms": 0.807,
+          "p95_ms": 1.14,
+          "max_ms": 1.921
+        },
+        "client_send_start_to_response_ms": {
+          "count": 5826,
+          "p50_ms": 1.305,
+          "p95_ms": 1.776,
+          "max_ms": 2.452
+        }
+      },
+      "chord-c-major": {
+        "success_count": 1942,
+        "reported_stabilizer_sample_count_total": 5826,
+        "reported_stabilizer_sample_count_min": 3,
+        "reported_stabilizer_sample_count_max": 3,
+        "connection_count_total": 1942,
+        "pcm_frame_count_sent_total": 5826,
+        "pcm_sample_count_sent_total": 11931648,
+        "pcm_byte_count_sent_total": 47726592,
+        "analysis_response_count_received_total": 5826,
+        "analysis_window_count_scheduled_total": 5826,
+        "connection_open_ms": {
+          "count": 1942,
+          "p50_ms": 2.984,
+          "p95_ms": 3.763,
+          "max_ms": 9.912
+        },
+        "connected_to_stable_ms": {
+          "count": 1942,
+          "p50_ms": 8.835,
+          "p95_ms": 10.891,
+          "max_ms": 14.147
+        },
+        "connection_to_stable_ms": {
+          "count": 1942,
+          "p50_ms": 11.776,
+          "p95_ms": 14.451,
+          "max_ms": 17.959
+        },
+        "pcm_duration_sent_ms": {
+          "count": 1942,
+          "p50_ms": 384.0,
+          "p95_ms": 384.0,
+          "max_ms": 384.0
+        },
+        "backend_analysis_time_ms": {
+          "count": 5826,
+          "p50_ms": 2.069,
+          "p95_ms": 2.743,
+          "max_ms": 4.146
+        },
+        "client_send_start_to_response_ms": {
+          "count": 5826,
+          "p50_ms": 3.427,
+          "p95_ms": 5.951,
+          "max_ms": 8.782
+        }
+      }
+    },
+    "successful_cycle_timing": {
+      "count": 1942,
+      "p50_ms": 62.0,
+      "p95_ms": 78.0,
+      "max_ms": 109.0,
+      "meaning": "one complete five-probe network cycle; not UI stable-result latency"
+    },
+    "failed_cycle_attempts": [],
+    "memory": {
+      "baseline_rss_bytes_after_warmup": 202018816,
+      "end_rss_bytes": 214384640,
+      "maximum_sampled_rss_bytes": 214384640,
+      "end_growth_bytes": 12365824,
+      "maximum_sampled_growth_bytes": 12365824,
+      "sample_count": 61,
+      "samples": [
+        {
+          "elapsed_seconds": 0.0,
+          "rss_bytes": 202018816
+        },
+        {
+          "elapsed_seconds": 10.186999999999898,
+          "rss_bytes": 204177408
+        },
+        {
+          "elapsed_seconds": 20.016000000000076,
+          "rss_bytes": 204578816
+        },
+        {
+          "elapsed_seconds": 30.233999999999924,
+          "rss_bytes": 204980224
+        },
+        {
+          "elapsed_seconds": 40.141000000000076,
+          "rss_bytes": 205611008
+        },
+        {
+          "elapsed_seconds": 50.233999999999924,
+          "rss_bytes": 205897728
+        },
+        {
+          "elapsed_seconds": 60.125,
+          "rss_bytes": 206061568
+        },
+        {
+          "elapsed_seconds": 70.01600000000008,
+          "rss_bytes": 206147584
+        },
+        {
+          "elapsed_seconds": 80.21900000000005,
+          "rss_bytes": 206303232
+        },
+        {
+          "elapsed_seconds": 90.10899999999992,
+          "rss_bytes": 206733312
+        },
+        {
+          "elapsed_seconds": 100.28099999999995,
+          "rss_bytes": 206983168
+        },
+        {
+          "elapsed_seconds": 110.09400000000005,
+          "rss_bytes": 207065088
+        },
+        {
+          "elapsed_seconds": 120.15599999999995,
+          "rss_bytes": 207286272
+        },
+        {
+          "elapsed_seconds": 130.07799999999997,
+          "rss_bytes": 207757312
+        },
+        {
+          "elapsed_seconds": 140.28099999999995,
+          "rss_bytes": 207757312
+        },
+        {
+          "elapsed_seconds": 150.21900000000005,
+          "rss_bytes": 207912960
+        },
+        {
+          "elapsed_seconds": 160.125,
+          "rss_bytes": 208338944
+        },
+        {
+          "elapsed_seconds": 170.01600000000008,
+          "rss_bytes": 208543744
+        },
+        {
+          "elapsed_seconds": 180.26600000000008,
+          "rss_bytes": 205389824
+        },
+        {
+          "elapsed_seconds": 190.14100000000008,
+          "rss_bytes": 205651968
+        },
+        {
+          "elapsed_seconds": 200.01600000000008,
+          "rss_bytes": 206159872
+        },
+        {
+          "elapsed_seconds": 210.21900000000005,
+          "rss_bytes": 206159872
+        },
+        {
+          "elapsed_seconds": 220.10899999999992,
+          "rss_bytes": 206159872
+        },
+        {
+          "elapsed_seconds": 230.0,
+          "rss_bytes": 206880768
+        },
+        {
+          "elapsed_seconds": 240.20299999999997,
+          "rss_bytes": 206880768
+        },
+        {
+          "elapsed_seconds": 250.0,
+          "rss_bytes": 206880768
+        },
+        {
+          "elapsed_seconds": 260.172,
+          "rss_bytes": 206942208
+        },
+        {
+          "elapsed_seconds": 270.0619999999999,
+          "rss_bytes": 206942208
+        },
+        {
+          "elapsed_seconds": 280.2339999999999,
+          "rss_bytes": 207470592
+        },
+        {
+          "elapsed_seconds": 290.172,
+          "rss_bytes": 207470592
+        },
+        {
+          "elapsed_seconds": 300.1089999999999,
+          "rss_bytes": 207618048
+        },
+        {
+          "elapsed_seconds": 310.0160000000001,
+          "rss_bytes": 207822848
+        },
+        {
+          "elapsed_seconds": 320.2660000000001,
+          "rss_bytes": 208023552
+        },
+        {
+          "elapsed_seconds": 330.203,
+          "rss_bytes": 208478208
+        },
+        {
+          "elapsed_seconds": 340.09400000000005,
+          "rss_bytes": 208871424
+        },
+        {
+          "elapsed_seconds": 350.297,
+          "rss_bytes": 208875520
+        },
+        {
+          "elapsed_seconds": 360.28099999999995,
+          "rss_bytes": 209117184
+        },
+        {
+          "elapsed_seconds": 370.1869999999999,
+          "rss_bytes": 209248256
+        },
+        {
+          "elapsed_seconds": 380.0619999999999,
+          "rss_bytes": 209702912
+        },
+        {
+          "elapsed_seconds": 390.09400000000005,
+          "rss_bytes": 209702912
+        },
+        {
+          "elapsed_seconds": 400.0619999999999,
+          "rss_bytes": 209858560
+        },
+        {
+          "elapsed_seconds": 410.2660000000001,
+          "rss_bytes": 209858560
+        },
+        {
+          "elapsed_seconds": 420.1869999999999,
+          "rss_bytes": 210173952
+        },
+        {
+          "elapsed_seconds": 430.03099999999995,
+          "rss_bytes": 210231296
+        },
+        {
+          "elapsed_seconds": 440.09400000000005,
+          "rss_bytes": 210644992
+        },
+        {
+          "elapsed_seconds": 450.0619999999999,
+          "rss_bytes": 210657280
+        },
+        {
+          "elapsed_seconds": 460.0,
+          "rss_bytes": 211124224
+        },
+        {
+          "elapsed_seconds": 470.047,
+          "rss_bytes": 211197952
+        },
+        {
+          "elapsed_seconds": 480.2339999999999,
+          "rss_bytes": 211357696
+        },
+        {
+          "elapsed_seconds": 490.047,
+          "rss_bytes": 211558400
+        },
+        {
+          "elapsed_seconds": 500.1869999999999,
+          "rss_bytes": 211709952
+        },
+        {
+          "elapsed_seconds": 510.078,
+          "rss_bytes": 212135936
+        },
+        {
+          "elapsed_seconds": 520.219,
+          "rss_bytes": 212230144
+        },
+        {
+          "elapsed_seconds": 530.156,
+          "rss_bytes": 212643840
+        },
+        {
+          "elapsed_seconds": 540.1410000000001,
+          "rss_bytes": 212725760
+        },
+        {
+          "elapsed_seconds": 550.031,
+          "rss_bytes": 213020672
+        },
+        {
+          "elapsed_seconds": 560.297,
+          "rss_bytes": 213233664
+        },
+        {
+          "elapsed_seconds": 570.25,
+          "rss_bytes": 213385216
+        },
+        {
+          "elapsed_seconds": 580.219,
+          "rss_bytes": 213815296
+        },
+        {
+          "elapsed_seconds": 590.094,
+          "rss_bytes": 213909504
+        },
+        {
+          "elapsed_seconds": 600.094,
+          "rss_bytes": 214384640
+        }
+      ],
+      "requested_sample_interval_seconds": 10.0,
+      "observed_sample_interval": {
+        "count": 60,
+        "p50_ms": 9938.0,
+        "p95_ms": 10218.0,
+        "max_ms": 10266.0
+      },
+      "missed_scheduled_sample_count": 0,
+      "end_growth_limit_bytes": 67108864,
+      "maximum_sampled_growth_limit_bytes": 134217728,
+      "within_limits": true
+    }
+  },
+  "errors": []
+}
