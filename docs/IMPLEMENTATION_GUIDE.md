@@ -566,7 +566,7 @@ WebSocket 主协议是单声道 `float32 little-endian` 二进制。吉他连接
 - `sample_rate`：解释 PCM 的真实采样率；
 - `target_notes`：JSON 编码的目标音名数组。
 
-有结果时响应必须明确包含 `silence: false`。静音响应包含 `silence: true` 和 `clear_display`。和弦 WS 还包含 `signal_state`、`stability`、`sample_count` 和 `clear_display`；同一负载继续保留根音、性质、前三候选和拒识原因，因此前端既能展示当前候选，也能决定是否更新稳定主结果。
+有结果时响应必须明确包含 `silence: false`。静音响应包含 `silence: true` 和 `clear_display`。三条 WebSocket 的每个分析响应都包含只包围服务端识别器的非负 `analysis_time_ms`；它不含网络、稳定器等待或 UI。和弦 WS 还包含 `signal_state`、`stability`、`sample_count` 和 `clear_display`；同一负载继续保留根音、性质、前三候选和拒识原因，因此前端既能展示当前候选，也能决定是否更新稳定主结果。
 
 当前 API 边界并不完全统一：
 
@@ -1445,7 +1445,59 @@ store 把 `tick`、识别事件和 `skip` 交给纯函数；`session.finishedAtM
 
 这些均是 Vitest/jsdom 和模拟 WebSocket/麦克风证据。它们不能证明真实 Chrome/Edge 的权限、刷新恢复、外放或吉他 C→G→Am→F、实际设备释放或声学准确性；这些仍需 Stage 6 人工记录。此前用户“这部分验证直接认为通过”的结论只归属钢琴基础实机子项，见[钢琴协议](acceptance/PIANO_REAL_INSTRUMENT_ACCEPTANCE.md)及其[B5 观察](acceptance/evidence/2026-08-01-piano-b5-live-observation.md)，不产生 27 音、20 次启停、准确率、音分、延迟或任何 Stage 5 和弦人工通过结论。
 
-## 11. 当前技术债和事实边界
+## 11. Stage 6 系统门禁和持续运行怎样从零写与调试
+
+Stage 6 的目标不是再写一个“能连上端口”的 smoke，而是把环境、测试、构建、运行中协议、持续时间、进程身份、内存增长和清理串成一个可失败的系统门禁。核心入口是 `Backend/scripts/run_system_soak.py`，完整编排入口是 `scripts/run_stage6_gate.ps1`。前者只负责已经运行的服务，后者负责确认 Python 3.11 精确锁、重跑全部自动化、启动单进程 Uvicorn、调用 smoke/soak 并清理自己启动的进程。
+
+### 11.1 为什么先暖机再建立内存基线
+
+YIN、STFT、CQT 相关依赖可能在首次调用时加载模块、创建 FFT 计划或触发 Numba 即时编译。若把进程刚启动时的 RSS 当起点，正常的一次性缓存会被误报为持续泄漏；若直接删除第一次结果，又会掩盖冷启动失败。因此持续运行器先做一整轮五探针暖机，单独保存其通过状态、耗时、探针名和稳定器票数，但不纳入稳态轮次、P95 或 RSS 增长。暖机中的 `LiveSmokeError.probe` 也会被提取为结构化 `errors[].failed_probe`，所以单音或和弦耗尽 PCM 而未稳定时可直接按端点定位。只有暖机通过后才读取 baseline RSS 并开始 600 秒单调时钟。
+
+```mermaid
+flowchart LR
+  A["health 契约"] --> B["五探针暖机"]
+  B --> C["记录 Uvicorn PID 创建时间与暖机后 RSS"]
+  C --> D["循环：5 个真实 WebSocket 连接 + 合成 PCM"]
+  D --> E["校验探针库存、稳定结果与 sample_count"]
+  E --> F["跨过每个 10 秒计划点后采 RSS；累计分层耗时"]
+  F --> G{"实际单调计时 >= 600 s?"}
+  G -->|否| D
+  G -->|是| H["终点/最大采样 RSS 阈值 + JSON/Markdown"]
+```
+
+五条探针固定为：标准调弦输入 D2、Drop D 输入 D2、钢琴 A0、钢琴 A4、C 大三和弦。每轮都重新建立并关闭连接；返回顺序、名称、数量、响应结构或稳定结果任何一项不符，该轮立即失败并保留此前证据。`stable_response_count` 必须等于成功轮次乘 5。响应里的 `sample_count` 是稳定器本次投票使用的结果数，报告将其命名为 `reported_stabilizer_sample_count_*`；它不是 PCM 帧数、算法窗口数或服务器吞吐量。
+
+探针另存连接数、发送的 PCM 帧/样本/字节、协议应产生的分析窗口、实际收到的响应数和 PCM 时长。吉他/钢琴端点每个浏览器分包最多响应一次；和弦端点按 1024-sample hop 处理，一个 2048-sample 分包可能排出两个响应，因此探针会按累计样本计算应有窗口并在下一次发送前全部 drain。未 drain 的窗口、`bytes != samples × 4` 或时序数组长度与响应数不一致都会使该轮失败。
+
+### 11.2 计时、内存和通过条件
+
+持续时长使用 `time.monotonic()`，不受系统时间回拨影响；开始时间和结束时间另用 UTC 墙钟，便于审计。只有完整成功轮次进入 nearest-rank P50/P95/最大值；失败半轮单独保存 cycle、失败 probe 和 elapsed，不会污染“完整五探针轮次 P95”。每条探针分别汇总服务端 `analysis_time_ms`、client send-start→response 观察值、连接握手和 connected→stable。第二项仍混合发送、排队、算法和网络，不能冒充纯 RTT；第三项还包含 PCM 窗口累积和三票稳定化。完整轮次指标不包含轮间 delay，也绝不等同于“音频进入到浏览器 UI 稳定显示”的端到端延迟。
+
+内存通过 `psutil.Process(pid)` 读取 Uvicorn 主进程 RSS。初始化时固定 PID 的 `create_time`；每次采样都重新比对，进程退出或 Windows 复用同一 PID 时立即失败。默认门槛为暖机后终点增长不超过 `64 MiB`、观测到的最大采样 RSS 增长不超过 `128 MiB`，两者都必须通过。采样在一个完整轮次结束且跨过计划点时发生；报告记录请求间隔、实际间隔和错过的计划点，因此“最大采样值”不会冒充轮次内部瞬时峰值。它们是 Stage 6 的泄漏预警阈值，不是 Python 内存模型的理论上限；单进程 Uvicorn 的结论也不能直接外推到多 worker 部署。
+
+完整 PASS 同时要求：health 通过、暖机通过、实际测量不少于请求时长、至少一轮、尝试轮次等于成功轮次、五条探针每轮齐全、错误数组为空、终点与最大采样内存均在阈值内。异常由 `Exception` 捕获并写入带 phase/cycle/failed_probe 的错误记录；`KeyboardInterrupt` 等控制信号不会被吞掉。JSON 保存 run ID、Git revision/branch/dirty、完整配置、环境、进程身份、RSS 样本、流量与分层时序；Markdown 使用同一 run ID 做人读摘要。两份内容都先写入带 run ID 的临时文件并注册清理目标，再依次原子替换：第二份暂存写入失败也会删除第一份和自身的临时文件，旧发布文件保持原样；跨文件替换仍不是断电场景事务，任何新旧混配都由 run ID 识别，应以 JSON 为机器真值。
+
+### 11.3 一键门禁的顺序和安全清理
+
+从仓库根目录执行：
+
+```powershell
+.\scripts\run_stage6_gate.ps1
+```
+
+默认持续 `600` 秒。开发接线可传 `-SoakDurationSeconds 3`，脚本会醒目标记 quick run，输出 `stage6-system-soak-quick.*`，不会覆盖或冒充十分钟证据。门禁依次执行：Python 3.11 身份和 `pip check` → 当前环境与开发锁逐项比较 → 完整 pytest → `npm ci`/audit → 前端覆盖率 → 类型检查/生产构建/资源预算 → 启动 Uvicorn → health → 五探针 smoke → duration soak。
+
+启动服务前必须确认端口无人监听，不能借用或停止已有服务。服务使用 `PYTHONUTF8=1` 和无缓冲日志，避免 Windows 重定向后中文调试信息乱码。启动后立即固定并输出 PID 和 UTC 创建时间 tick。最终清理由独立 process guard 同时核对 PID、创建时间、Python 可执行文件和命令行中的完整 `uvicorn` 令牌及完整 `--port 值`（或 `--port=值`）令牌；因此 `180870`、`notuvicorn` 或 PID 复用都不能授权清理。若端口已监听，还必须由该 PID 所有；若端口尚未监听，四项进程身份已证明它是刚由当前门禁启动的进程，仍允许清理启动挂起/health 超时的 Uvicorn，防止泄漏。任一不匹配时拒绝误杀并令门禁失败。清理等待用所有受测 PowerShell 都支持的 .NET `Process.WaitForExit(15000)`；duration 用 invariant culture 传给 Python。主失败和清理失败分别保存，Python 环境变量在最内层 `finally` 无条件恢复，必要时同时报告两类错误。脚本测试自身会在 `pwsh` 与 Windows PowerShell 中执行短生命周期，并覆盖端口占用、提前退出、未监听的启动挂起清理、环境恢复和 process guard 的创建时间/端口/命令身份错配；真正的十分钟结论仍必须来自默认或显式 `>=600` 秒运行。
+
+### 11.4 当前自动证据和测试入口
+
+2026-08-11 的 v1 正式运行在 Python 3.11.15 单进程 Uvicorn 上达到 `600.062 s`，`1911/1911` 轮和 `9555` 个稳定响应，错误为 0；五探针整轮 P50/P95/最大为 `62/94/125 ms`。暖机后 RSS 从 `204214272` 增至最大采样 `213028864` bytes，终点/最大采样均增长 `8814592` bytes（约 `8.41 MiB`），61 个样本在门槛内。该运行证明时长、协议零错误和采样 RSS，但发生在审查要求加入分层流量/时序之前，不能提供新 schema 的窗口与算法 P95；v2 合并候选必须在干净源码 revision 上重新跑 600 秒。
+
+`Backend/tests/test_system_soak.py` 用假单调时钟验证暖机排除、暖机/测量失败的 probe 归因、达到请求时长、失败半轮隔离、探针/帧/窗口库存、nearest-rank 百分位、内存越界、NaN/Infinity、PID 复用、第二份暂存写入失败不替换旧报告、CLI 失败落盘和共同 run ID。`test_stage6_gate_lifecycle.py` 在 `pwsh` 与 Windows PowerShell 里真实执行启动、health、smoke、短 soak 和清理，并覆盖端口占用、提前退出、未监听的启动挂起清理及 process guard 身份错配。最近聚焦命令为 `..\\.venv\\python.exe -m pytest -q tests/test_api.py tests/test_live_websocket_smoke.py tests/test_system_soak.py tests/test_stage6_gate_lifecycle.py`，结果为 `143 passed`；完整后端为 `618 passed, 2 warnings`。前端未改，最近 quick 门禁仍为 `136 passed`、四项覆盖率过 80%、audit 0、构建及 12 个资源预算通过。v2 正式 600 秒结果将在源码提交后补入固定证据。
+
+这些结果仍是 L3 合成网络证据。真实 Chrome/Edge 权限、UI paint、麦克风轨道释放、扬声器回采、真实吉他/钢琴/和弦、20 次启停和人工听感全部保持 PENDING；不能因持续运行 10 分钟而写成“真实设备运行 10 分钟”。
+
+## 12. 当前技术债和事实边界
 
 以下项目容易在演示或扩展时踩坑：
 
@@ -1472,9 +1524,10 @@ store 把 `tick`、识别事件和 `skip` 交给纯函数；`session.finishedAtM
 22. Isolated 单演奏者/单吉他 Macro-F1 `0.9650` 通过，但 GuitarSet 跨演奏者 `0.6102` 失败；任何后续调参都需要新的 holdout。
 23. Iowa 真实钢琴固定 33 条 accuracy `0.4848`、正确样本 MAE `11.30 cents`，当前单音公开指标失败；后验移动切片不能覆盖首次分数。
 24. 产品 STFT + 稳定器的后端稳态片段首次 stable P95 最低 `656.0 ms`，已经失败；浏览器端到端只会增加额外耗时。
-25. Chrome/Edge、真实麦克风、真实和弦、10 分钟连续运行与 UI paint 时间戳尚未执行。用户决定基础钢琴人工验证按通过推进，不会自动补出这些量化证据。
+25. 合成 PCM + 真实 HTTP/WebSocket 的 600 秒单进程持续运行已通过；Chrome/Edge、真实麦克风、真实和弦、真实设备 10 分钟与 UI paint 时间戳仍未执行。用户决定基础钢琴人工验证按通过推进，不会自动补出这些量化证据。
+26. `npm audit` 为 0，但 `@vue/test-utils → js-beautify` 仍带入已弃用的 `glob 10.5.0`；当前没有已知安全告警，仍应在上游升级时移除维护债务。
 
-## 12. 初学者可以动手回答的十个问题
+## 13. 初学者可以动手回答的十个问题
 
 读完代码后，不看本文尝试回答：
 

@@ -267,6 +267,7 @@ class TestWebSocketTuner:
 
             response = ws.receive_json()
             assert response.get("silence") is True
+            assert response["analysis_time_ms"] >= 0.0
 
     def test_websocket_valid_signal(self, client: TestClient) -> None:
         """WebSocket 发送有效信号应收到调音结果。"""
@@ -325,6 +326,7 @@ class TestWebSocketTuner:
         assert third["signal_state"] == "stable"
         assert third["sample_count"] == 3
         assert third["target_note"] == "E2"
+        assert third["analysis_time_ms"] >= 0.0
 
     def test_websocket_tuner_keeps_d2_accurate_at_browser_48khz(
         self,
@@ -394,6 +396,7 @@ class TestPianoApi:
         assert second["signal_state"] == "unstable"
         assert third["signal_state"] == "stable"
         assert third["note"] == "A4"
+        assert third["analysis_time_ms"] >= 0.0
 
     def test_websocket_detects_a0_at_browser_48khz(self, client: TestClient) -> None:
         """浏览器 48 kHz 流应使用低音安全窗口并稳定输出 A0。"""

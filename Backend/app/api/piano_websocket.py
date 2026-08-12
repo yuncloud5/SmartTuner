@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from time import perf_counter
 
 import numpy as np
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
@@ -44,21 +45,33 @@ async def websocket_piano(websocket: WebSocket, sample_rate: int = 16000) -> Non
             if buffer.available < analysis_window_size or samples_since_analysis < ANALYSIS_HOP_SIZE:
                 continue
             samples_since_analysis %= ANALYSIS_HOP_SIZE
+            started = perf_counter()
             note = await asyncio.to_thread(
                 recognizer.process,
                 buffer.read_window(analysis_window_size),
             )
-            await websocket.send_json(_to_response(stabilizer.push(note)))
+            analysis_time_ms = (perf_counter() - started) * 1000.0
+            await websocket.send_json(
+                _to_response(
+                    stabilizer.push(note),
+                    analysis_time_ms=analysis_time_ms,
+                )
+            )
     except WebSocketDisconnect:
         return
 
 
-def _to_response(outcome: NoteStabilizationOutcome) -> dict[str, object]:
+def _to_response(
+    outcome: NoteStabilizationOutcome,
+    *,
+    analysis_time_ms: float,
+) -> dict[str, object]:
     if outcome.result is None:
         return {
             "silence": True,
             "signal_state": outcome.signal_state.value,
             "clear_display": outcome.clear_display,
+            "analysis_time_ms": round(analysis_time_ms, 6),
         }
     return {
         "silence": False,
@@ -70,4 +83,5 @@ def _to_response(outcome: NoteStabilizationOutcome) -> dict[str, object]:
         "midi_note": outcome.result.midi_note,
         "target_frequency": outcome.result.target_frequency,
         "cents_error": outcome.result.cents_error,
+        "analysis_time_ms": round(analysis_time_ms, 6),
     }

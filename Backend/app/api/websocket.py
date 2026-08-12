@@ -19,6 +19,7 @@ import asyncio
 import json
 import logging
 import struct
+from time import perf_counter
 from typing import Optional
 
 import numpy as np
@@ -143,10 +144,14 @@ async def websocket_tuner(
             window = buffer.read_window(analysis_window_size)
 
             # 执行调音分析（在线程池中运行以避免阻塞事件循环）
+            started = perf_counter()
             result = await asyncio.to_thread(tuner.process, window)
+            analysis_time_ms = (perf_counter() - started) * 1000.0
 
             outcome = stabilizer.push(result)
-            await websocket.send_json(_outcome_to_response(outcome))
+            await websocket.send_json(
+                _outcome_to_response(outcome, analysis_time_ms=analysis_time_ms)
+            )
 
     except WebSocketDisconnect:
         logger.info("WebSocket 调音连接已断开（客户端主动关闭）")
@@ -204,13 +209,18 @@ def _bytes_to_float32(data: bytes) -> Optional[np.ndarray]:
         return None
 
 
-def _outcome_to_response(outcome: StabilizationOutcome) -> dict[str, object]:
+def _outcome_to_response(
+    outcome: StabilizationOutcome,
+    *,
+    analysis_time_ms: float,
+) -> dict[str, object]:
     """Encode a stabilizer outcome without leaking its internal state model."""
     if outcome.result is None:
         return {
             "silence": True,
             "signal_state": outcome.signal_state.value,
             "clear_display": outcome.clear_display,
+            "analysis_time_ms": round(analysis_time_ms, 6),
         }
 
     note_info = frequency_to_note(outcome.result.frequency)
@@ -227,4 +237,5 @@ def _outcome_to_response(outcome: StabilizationOutcome) -> dict[str, object]:
         "status": outcome.result.status.value,
         "string_index": outcome.result.string_index,
         "midi_note": note_info.midi_note,
+        "analysis_time_ms": round(analysis_time_ms, 6),
     }

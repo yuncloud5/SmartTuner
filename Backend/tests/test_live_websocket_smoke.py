@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import sys
 
 import numpy as np
@@ -46,6 +47,7 @@ def _valid_tuning_payload() -> dict[str, object]:
         "frequency": 73.70000826471643,
         "note": "D2",
         "midi_note": 38,
+        "analysis_time_ms": 1.5,
         "target_note": "D2",
         "target_frequency": 73.42,
         "cents_error": 6.59,
@@ -237,6 +239,7 @@ def test_validate_stable_response_rejects_each_wrong_contract_field(
         "frequency",
         "note",
         "midi_note",
+        "analysis_time_ms",
         "target_frequency",
         "cents_error",
         "target_note",
@@ -262,6 +265,7 @@ def test_validate_stable_response_rejects_missing_required_fields(field: str) ->
         ("frequency", True),
         ("note", 38),
         ("midi_note", 38.0),
+        ("analysis_time_ms", "1.5"),
         ("target_frequency", "73.42"),
         ("cents_error", None),
         ("target_note", 42),
@@ -280,7 +284,10 @@ def test_validate_stable_response_rejects_wrong_json_types(
         validate_stable_response(payload, _expectation())
 
 
-@pytest.mark.parametrize("field", ["stability", "frequency", "target_frequency", "cents_error"])
+@pytest.mark.parametrize(
+    "field",
+    ["stability", "frequency", "target_frequency", "cents_error", "analysis_time_ms"],
+)
 @pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
 def test_validate_stable_response_rejects_non_finite_numbers(
     field: str,
@@ -304,6 +311,7 @@ def test_validate_stable_response_rejects_non_finite_numbers(
         ("cents_error", 0.0),
         ("status", "unknown"),
         ("status", "flat"),
+        ("analysis_time_ms", -1.0),
     ],
 )
 def test_validate_stable_response_rejects_incoherent_values(
@@ -370,3 +378,63 @@ def test_main_returns_one_when_probe_validation_fails(
 
     assert check_live_websockets.main() == 1
     assert "probe contract mismatch" in capsys.readouterr().out
+
+
+class _NeverStableSocket:
+    """Minimal async WebSocket fake that supplies an unstable response forever."""
+
+    def __init__(self, response: str) -> None:
+        self.response = response
+
+    async def __aenter__(self) -> "_NeverStableSocket":
+        return self
+
+    async def __aexit__(self, *_: object) -> None:
+        return None
+
+    async def send(self, _: bytes) -> None:
+        return None
+
+    async def recv(self) -> str:
+        return self.response
+
+
+@pytest.mark.parametrize(
+    ("probe", "expectation", "response"),
+    [
+        (
+            check_live_websockets.probe_websocket,
+            _expectation(),
+            '{"silence":false,"signal_state":"unstable","analysis_time_ms":0}',
+        ),
+        (
+            check_live_websockets.probe_chord_websocket,
+            _chord_expectation(),
+            '{"signal_state":"unstable","analysis_time_ms":0}',
+        ),
+    ],
+)
+def test_exhausted_audio_without_stable_response_retains_probe_attribution(
+    monkeypatch: pytest.MonkeyPatch,
+    probe,
+    expectation: ProbeExpectation | ChordProbeExpectation,
+    response: str,
+) -> None:
+    monkeypatch.setattr(
+        check_live_websockets,
+        "connect",
+        lambda *_args, **_kwargs: _NeverStableSocket(response),
+    )
+
+    with pytest.raises(LiveSmokeError) as raised:
+        asyncio.run(
+            probe(
+                "127.0.0.1",
+                18087,
+                expectation,
+                sample_rate=16000,
+                timeout=1.0,
+            )
+        )
+
+    assert raised.value.probe == expectation.name

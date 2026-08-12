@@ -43,9 +43,9 @@ SmartTuner 是一个面向吉他与钢琴学习者的网页端音频分析系统
 - 公开钢琴指标已产生但失败：Iowa 33 条首次固定切片 accuracy `0.4848`，正确样本平均绝对音分误差 `11.30 cents`，未达到 `95% / 10 cents`。后验诊断不能覆盖该分数。
 - 和弦 Isolated 单演奏者测试 Macro-F1 `0.9650` 通过，但 GuitarSet 跨演奏者测试只有 `0.6102`；不能把前者外推为跨演奏者泛化。
 - 产品 STFT + 稳定器的后端稳态片段首次 stable P95 最低为 `656.0 ms`，未达到 500 ms；浏览器麦克风、网络和绘制尚未计入。
-- 真实吉他/钢琴和弦、转位/泛音/延音、Chrome/Edge、10 分钟连续运行和完整端到端稳定显示延迟仍未验收。
+- 真实吉他/钢琴和弦、转位/泛音/延音、Chrome/Edge、真实设备 10 分钟运行和完整端到端稳定显示延迟仍未验收；合成 PCM + 真实 HTTP/WebSocket 的 600 秒单进程运行已单独通过。
 - Stage 5 的真实浏览器流程、麦克风权限、真实吉他/外放 C→G→Am→F、刷新后的实际恢复，以及 Chrome/Edge 验收；当前仅自动化模拟通过。
-- Stage 6 的 10 分钟系统持续运行、Chrome/Edge 跨浏览器验收，以及最终论文/答辩/演示材料。
+- Stage 6 的 Chrome/Edge 跨浏览器与真实设备集中验收，以及最终论文/答辩/演示材料。
 - `experiments/README.md` 记录统一评估契约与 Stage 4 复现命令；公开音频和临时结果目录不跟踪，固定元信息、清单、原始结果副本和图表已纳入仓库。
 
 ## Phase 0 验证快照（2026-07-31）
@@ -350,6 +350,6 @@ npm run test:coverage
 
 本轮 Stage 5 自动化结果：后端 `580 passed, 6 warnings`；前端 `14` 个测试文件、`131` 项测试通过；V8 Statements/Lines `92.71%`、Branches `88.26%`、Functions `91.27%`，其中 `Practice.vue` Statements/Lines `99.70%`、Branches `92.02%`、Functions `94.11%`。构建生成独立 `Practice` JavaScript `24.43 kB`（gzip `8.70 kB`），但主 index `1066.15 kB`（gzip `353.01 kB`）仍触发 `>500 kB` 警告。
 
-Stage 6 当前已完成 Python 3.11 产品/开发精确锁复装和前端构建治理：`npm ci` 后 `15` 个测试文件、`136 passed`；Vitest 4 的 AST 覆盖率口径为 Statements `87.15%`、Branches `81.77%`、Functions `87.38%`、Lines `88.95%`。四个页面均按路由懒加载，Element Plus 只引入 Button/Alert，未使用的 Axios/ECharts 已删除；主入口降为 `135.57 kB`（gzip `51.60 kB`），12 个 JS/CSS 资产均通过显式 raw/gzip 预算，`npm audit` 为 `0`。这不改变前述各历史阶段快照，也不替代待执行的 10 分钟、Chrome/Edge 和设备验收。
+Stage 6 当前已完成 Python 3.11 产品/开发精确锁复装、前端构建治理、系统门禁 v2 和应用内浏览器自动静态检查。修复后后端完整回归为 `618 passed, 2 warnings`；前端最近一键门禁为 `15` 个文件、`136 passed`，Vitest 4 AST 覆盖率 Statements `87.15%`、Branches `81.77%`、Functions `87.38%`、Lines `88.95%`。四页面均懒加载，Element Plus 按需，主入口 `135.57 kB`（gzip `51.60 kB`），12 个资源预算通过，`npm audit` 为 0。审查前 v1 的 600 秒运行达到 `1911/1911` 轮、零错误和约 `8.41 MiB` 最大采样 RSS 增长；v2 已增加 PCM 帧/样本/字节、分析窗口、算法/send→response/stable 分层时序、run ID、Git 身份与失败半轮隔离，需在干净源码提交后重跑正式 600 秒再替换最终数字。应用内浏览器的四路由、桌面/手机布局、88 键和练习空态通过且控制台零 warning/error；这仍不替代 Chrome/Edge、麦克风、真实乐器、UI paint 或端到端稳定显示延迟。
 
-Stage 5 验收详情见 [和弦练习验收报告](docs/acceptance/STAGE5_CHORD_PRACTICE_ACCEPTANCE.md)，从零实现与排障见[实现导读](docs/IMPLEMENTATION_GUIDE.md)。后续优先进行 Stage 6：干净安装、浏览器/设备验收与性能风险治理；Stage 4 暴露的钢琴、跨演奏者和弦和实时 P95 缺陷仍需在新隔离数据上修复并复测。
+Stage 5 验收详情见 [和弦练习验收报告](docs/acceptance/STAGE5_CHORD_PRACTICE_ACCEPTANCE.md)，Stage 6 当前证据见[系统验收报告](docs/acceptance/STAGE6_SYSTEM_ACCEPTANCE.md)，从零实现与排障见[实现导读](docs/IMPLEMENTATION_GUIDE.md)。后续优先完成 Stage 6 的自动浏览器检查和最终 Chrome/Edge/设备集中人工协议；Stage 4 暴露的钢琴、跨演奏者和弦和实时 P95 缺陷仍需在新的隔离 holdout 上修复并复测。

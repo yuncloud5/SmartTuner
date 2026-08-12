@@ -22,7 +22,7 @@ Python 3.12 仍用于回归既有 Stage 4 精确证据，但新的产品与开�
 | `Backend/requirements.txt` | 默认浏览器产品入口，转到产品直接依赖 | 直接依赖精确，传递依赖由解析器选择 |
 | `Backend/requirements-runtime.txt` | FastAPI、YIN/STFT 和 WebSocket 产品直接依赖 | 直接依赖精确 |
 | `Backend/requirements-py311-runtime-lock.txt` | 可复现的 Python 3.11 产品完整闭包 | 是 |
-| `Backend/requirements-dev.txt` | 完整自动测试与报告生成 | 直接依赖精确 |
+| `Backend/requirements-dev.txt` | 完整自动测试、报告生成与进程 RSS 监测 | 直接依赖精确 |
 | `Backend/requirements-py311-dev-lock.txt` | 可复现的 Python 3.11 开发完整闭包 | 是 |
 | `Backend/requirements-optional-audio.txt` | 本机 PortAudio 设备枚举/录音诊断 | 独立可选 |
 | `Backend/requirements-optional-ml.txt` | CREPE/TensorFlow 等离线研究对照 | 独立可选，未作为产品验收锁 |
@@ -101,7 +101,25 @@ $env:PYTHONPATH='.'
 
 第一次执行可能触发 Numba 即时编译，冷启动时间会明显高于后续稳态。`--timeout 30` 用于安装验收，不应被解释成产品允许 30 秒响应；实时 P95 仍按实验报告中的独立口径统计。该探针发送确定性合成 PCM，只证明正在运行的 HTTP/WebSocket 产品链，不证明浏览器权限、声卡、麦克风或真实乐器效果。
 
-## 7. 可选本机录音与设备诊断
+## 7. 运行完整 Stage 6 自动门禁
+
+开发环境安装完成后，可在仓库根目录一次执行依赖一致性、完整后端、前端干净安装/audit/覆盖率/构建、真实端口 smoke 和十分钟持续运行：
+
+```powershell
+.\scripts\run_stage6_gate.ps1
+```
+
+脚本默认使用端口 `18087` 和 `600` 秒；若端口已被占用会拒绝复用或停止未知进程。接线调试可使用：
+
+```powershell
+.\scripts\run_stage6_gate.ps1 -Port 18088 -SoakDurationSeconds 3
+```
+
+小于 600 秒的运行只生成 `stage6-system-soak-quick.json/.md` 并显示 warning，不满足十分钟验收。正式与 quick 原始输出位于被 Git 忽略的 `Backend/results/`；正式验收摘要和固定证据副本位于 `docs/acceptance/`。服务日志强制 UTF-8；脚本结束时只在 PID、创建的 Python 路径、Uvicorn 命令行和端口归属匹配时清理进程。
+
+`psutil` 只存在于开发锁中，用来读取已启动 Uvicorn 的 RSS 和识别 PID 复用；产品运行锁不依赖它。五探针周期 P95 是完整合成网络巡检的脚本耗时，不是浏览器 UI 的端到端延迟。
+
+## 8. 可选本机录音与设备诊断
 
 产品使用浏览器 Web Audio，不需要 `sounddevice`。只有需要列出 PortAudio 设备或调试后端录音器时才安装：
 
@@ -114,7 +132,7 @@ Set-Location .\Backend
 
 成功列出设备只代表驱动可枚举，不代表网页已取得权限、音频输入正确或启停不会残留占用。
 
-## 8. 可选 ML/CUDA 环境
+## 9. 可选 ML/CUDA 环境
 
 PyTorch、TensorFlow、CREPE 和 music21 不参与当前浏览器产品的 YIN/STFT 实时链。建议创建独立 `.venv-ml`，不要在已经验证的产品环境或全局 Anaconda base 中修补。先安装 `Backend/requirements-optional-ml.txt`，再从 PyTorch 官方安装选择器按本机 CPU/CUDA 组合生成命令：<https://pytorch.org/get-started/locally/>。
 
@@ -127,7 +145,7 @@ Set-Location .\Backend
 
 该脚本失败不会阻塞产品测试，但必须在论文中按“可选研究环境未通过”如实记录，不能写成系统启动失败或系统已通过 GPU 验收。
 
-## 9. 常见边界与排障顺序
+## 10. 常见边界与排障顺序
 
 1. 页面能打开不表示它连接到本次启动的后端；先检查 `/api/tuning/health` 和后端端口。
 2. 合成 WebSocket 通过不表示真实外放、吉他或钢琴通过；最终仍需 Chrome/Edge 与设备表。

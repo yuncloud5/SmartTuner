@@ -13,6 +13,7 @@ import asyncio
 import json
 import math
 from dataclasses import dataclass
+from time import perf_counter
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
@@ -21,6 +22,7 @@ from websockets.asyncio.client import connect
 
 
 ANALYSIS_WINDOW_SIZE = 4096
+ANALYSIS_HOP_SIZE = 1024
 BROWSER_FRAME_SIZE = 2048
 DEFAULT_SAMPLE_RATE = 16000
 DEFAULT_TIMEOUT_SECONDS = 5.0
@@ -35,6 +37,10 @@ ENTER_IN_TUNE_CENTS = 4.0
 
 class LiveSmokeError(RuntimeError):
     """Raised when the running service violates the expected smoke contract."""
+
+    def __init__(self, message: str, *, probe: str | None = None) -> None:
+        super().__init__(message)
+        self.probe = probe
 
 
 @dataclass(frozen=True)
@@ -148,6 +154,11 @@ def validate_stable_response(
         raise LiveSmokeError(
             f"{expectation.name}: expected stability in [0, 1], got {stability}"
         )
+    analysis_time_ms = _require_non_negative_number(
+        payload,
+        "analysis_time_ms",
+        expectation.name,
+    )
 
     frequency = _require_positive_number(payload, "frequency", expectation.name)
     input_pitch_error = 1200.0 * math.log2(frequency / expectation.frequency)
@@ -356,6 +367,17 @@ def _require_positive_number(
     return number
 
 
+def _require_non_negative_number(
+    payload: dict[str, object],
+    field: str,
+    context: str,
+) -> float:
+    number = _require_finite_number(payload, field, context)
+    if number < 0:
+        raise LiveSmokeError(f"{context}: {field} must be non-negative")
+    return number
+
+
 def validate_health_response(payload: object) -> dict[str, object]:
     """Require the complete typed health contract without pinning its version value."""
     if not isinstance(payload, dict):
@@ -412,7 +434,7 @@ async def probe_websocket(
     *,
     sample_rate: int,
     timeout: float,
-) -> dict[str, object]:
+) -> tuple[dict[str, object], dict[str, object]]:
     """Send browser-sized PCM frames until the running endpoint reports stable."""
     warmup_samples = minimum_analysis_samples(expectation, sample_rate)
     required_frames = math.ceil(
@@ -429,34 +451,95 @@ async def probe_websocket(
     )
     url = _probe_url(host, port, expectation, sample_rate)
     responses: list[dict[str, object]] = []
+    backend_analysis_times_ms: list[float] = []
+    send_start_to_response_times_ms: list[float] = []
+    pcm_frames_sent = 0
+    pcm_samples_sent = 0
+    pcm_bytes_sent = 0
+    connection_started = perf_counter()
 
-    async with connect(url, open_timeout=timeout, close_timeout=timeout) as socket:
-        for start in range(0, audio.size, BROWSER_FRAME_SIZE):
-            frame = audio[start : start + BROWSER_FRAME_SIZE]
-            await socket.send(frame.tobytes(order="C"))
-            if start + frame.size < warmup_samples:
-                continue
+    try:
+        async with connect(url, open_timeout=timeout, close_timeout=timeout) as socket:
+            connected_at = perf_counter()
+            for start in range(0, audio.size, BROWSER_FRAME_SIZE):
+                frame = audio[start : start + BROWSER_FRAME_SIZE]
+                frame_bytes = frame.tobytes(order="C")
+                send_started = perf_counter()
+                await socket.send(frame_bytes)
+                pcm_frames_sent += 1
+                pcm_samples_sent += frame.size
+                pcm_bytes_sent += len(frame_bytes)
+                if pcm_samples_sent < warmup_samples:
+                    continue
 
-            raw = await asyncio.wait_for(socket.recv(), timeout=timeout)
-            if not isinstance(raw, str):
-                raise LiveSmokeError(
-                    f"{expectation.name}: expected JSON text response, got binary data"
+                raw = await asyncio.wait_for(socket.recv(), timeout=timeout)
+                received_at = perf_counter()
+                if not isinstance(raw, str):
+                    raise LiveSmokeError(
+                        f"{expectation.name}: expected JSON text response, got binary data"
+                    )
+                payload = json.loads(raw)
+                if not isinstance(payload, dict):
+                    raise LiveSmokeError(
+                        f"{expectation.name}: expected a JSON object, got {payload!r}"
+                    )
+                if "error" in payload:
+                    raise LiveSmokeError(
+                        f"{expectation.name}: server error: {payload['error']}"
+                    )
+                responses.append(payload)
+                backend_analysis_times_ms.append(
+                    _require_non_negative_number(
+                        payload,
+                        "analysis_time_ms",
+                        expectation.name,
+                    )
                 )
-            payload = json.loads(raw)
-            if not isinstance(payload, dict):
-                raise LiveSmokeError(
-                    f"{expectation.name}: expected a JSON object, got {payload!r}"
+                send_start_to_response_times_ms.append(
+                    (received_at - send_started) * 1000.0
                 )
-            if "error" in payload:
-                raise LiveSmokeError(f"{expectation.name}: server error: {payload['error']}")
-            responses.append(payload)
-            if payload.get("silence") is False and payload.get("signal_state") == "stable":
-                validate_stable_response(payload, expectation)
-                return payload
+                if (
+                    payload.get("silence") is False
+                    and payload.get("signal_state") == "stable"
+                ):
+                    validate_stable_response(payload, expectation)
+                    telemetry = {
+                        "connection_count": 1,
+                        "connection_open_ms": (connected_at - connection_started)
+                        * 1000.0,
+                        "connected_to_stable_ms": (received_at - connected_at)
+                        * 1000.0,
+                        "connection_to_stable_ms": (
+                            received_at - connection_started
+                        )
+                        * 1000.0,
+                        "pcm_frame_count_sent": pcm_frames_sent,
+                        "pcm_sample_count_sent": pcm_samples_sent,
+                        "pcm_byte_count_sent": pcm_bytes_sent,
+                        "pcm_duration_sent_ms": pcm_samples_sent
+                        / sample_rate
+                        * 1000.0,
+                        "analysis_response_count_received": len(responses),
+                        "analysis_window_count_scheduled": len(responses),
+                        "backend_analysis_time_ms": backend_analysis_times_ms,
+                        "client_send_start_to_response_ms": (
+                            send_start_to_response_times_ms
+                        ),
+                    }
+                    return payload, telemetry
+    except LiveSmokeError as error:
+        error.probe = expectation.name
+        raise
+    except Exception as error:
+        raise LiveSmokeError(
+            f"{expectation.name}: {type(error).__name__}: {error}",
+            probe=expectation.name,
+        ) from error
 
     raise LiveSmokeError(
         f"{expectation.name}: no stable response after {len(responses)} analyses; "
-        f"last={responses[-1] if responses else None!r}"
+        f"last={responses[-1] if responses else None!r}",
+        probe=expectation.name,
     )
 
 
@@ -467,7 +550,7 @@ async def probe_chord_websocket(
     *,
     sample_rate: int,
     timeout: float,
-) -> dict[str, object]:
+) -> tuple[dict[str, object], dict[str, object]]:
     """Send one triad until the running endpoint reports a stable chord."""
     warmup_samples = max(
         ANALYSIS_WINDOW_SIZE,
@@ -487,33 +570,107 @@ async def probe_chord_websocket(
     )
     url = f"ws://{host}:{port}/ws/chord?{urlencode({'sample_rate': sample_rate})}"
     responses: list[dict[str, object]] = []
-    async with connect(url, open_timeout=timeout, close_timeout=timeout) as socket:
-        for start in range(0, audio.size, BROWSER_FRAME_SIZE):
-            frame = audio[start : start + BROWSER_FRAME_SIZE]
-            await socket.send(frame.tobytes(order="C"))
-            if start + frame.size < warmup_samples:
-                continue
-            raw = await asyncio.wait_for(socket.recv(), timeout=timeout)
-            if not isinstance(raw, str):
-                raise LiveSmokeError(
-                    f"{expectation.name}: expected JSON text response"
+    backend_analysis_times_ms: list[float] = []
+    send_start_to_response_times_ms: list[float] = []
+    pcm_frames_sent = 0
+    pcm_samples_sent = 0
+    pcm_bytes_sent = 0
+    connection_started = perf_counter()
+    try:
+        async with connect(url, open_timeout=timeout, close_timeout=timeout) as socket:
+            connected_at = perf_counter()
+            for start in range(0, audio.size, BROWSER_FRAME_SIZE):
+                frame = audio[start : start + BROWSER_FRAME_SIZE]
+                frame_bytes = frame.tobytes(order="C")
+                send_started = perf_counter()
+                await socket.send(frame_bytes)
+                pcm_frames_sent += 1
+                pcm_samples_sent += frame.size
+                pcm_bytes_sent += len(frame_bytes)
+                if pcm_samples_sent < warmup_samples:
+                    continue
+
+                # The chord endpoint processes every crossed 1024-sample hop,
+                # so a browser-sized 2048-sample message can schedule two
+                # response windows. Drain all scheduled responses before the
+                # next send so response/window counts stay auditable.
+                expected_total_responses = (
+                    1
+                    + (pcm_samples_sent - warmup_samples) // ANALYSIS_HOP_SIZE
                 )
-            payload = json.loads(raw)
-            if not isinstance(payload, dict):
-                raise LiveSmokeError(
-                    f"{expectation.name}: expected a JSON object, got {payload!r}"
-                )
-            if "error" in payload:
-                raise LiveSmokeError(
-                    f"{expectation.name}: server error: {payload['error']}"
-                )
-            responses.append(payload)
-            if payload.get("signal_state") == "stable":
-                validate_chord_response(payload, expectation)
-                return payload
+                expected_new_responses = expected_total_responses - len(responses)
+                stable_payload: dict[str, object] | None = None
+                stable_received_at: float | None = None
+                for _ in range(expected_new_responses):
+                    raw = await asyncio.wait_for(socket.recv(), timeout=timeout)
+                    received_at = perf_counter()
+                    if not isinstance(raw, str):
+                        raise LiveSmokeError(
+                            f"{expectation.name}: expected JSON text response"
+                        )
+                    payload = json.loads(raw)
+                    if not isinstance(payload, dict):
+                        raise LiveSmokeError(
+                            f"{expectation.name}: expected a JSON object, got {payload!r}"
+                        )
+                    if "error" in payload:
+                        raise LiveSmokeError(
+                            f"{expectation.name}: server error: {payload['error']}"
+                        )
+                    responses.append(payload)
+                    backend_analysis_times_ms.append(
+                        _require_non_negative_number(
+                            payload,
+                            "analysis_time_ms",
+                            expectation.name,
+                        )
+                    )
+                    send_start_to_response_times_ms.append(
+                        (received_at - send_started) * 1000.0
+                    )
+                    if stable_payload is None and payload.get("signal_state") == "stable":
+                        validate_chord_response(payload, expectation)
+                        stable_payload = payload
+                        stable_received_at = received_at
+                if stable_payload is not None and stable_received_at is not None:
+                    telemetry = {
+                        "connection_count": 1,
+                        "connection_open_ms": (connected_at - connection_started)
+                        * 1000.0,
+                        "connected_to_stable_ms": (
+                            stable_received_at - connected_at
+                        )
+                        * 1000.0,
+                        "connection_to_stable_ms": (
+                            stable_received_at - connection_started
+                        )
+                        * 1000.0,
+                        "pcm_frame_count_sent": pcm_frames_sent,
+                        "pcm_sample_count_sent": pcm_samples_sent,
+                        "pcm_byte_count_sent": pcm_bytes_sent,
+                        "pcm_duration_sent_ms": pcm_samples_sent
+                        / sample_rate
+                        * 1000.0,
+                        "analysis_response_count_received": len(responses),
+                        "analysis_window_count_scheduled": expected_total_responses,
+                        "backend_analysis_time_ms": backend_analysis_times_ms,
+                        "client_send_start_to_response_ms": (
+                            send_start_to_response_times_ms
+                        ),
+                    }
+                    return stable_payload, telemetry
+    except LiveSmokeError as error:
+        error.probe = expectation.name
+        raise
+    except Exception as error:
+        raise LiveSmokeError(
+            f"{expectation.name}: {type(error).__name__}: {error}",
+            probe=expectation.name,
+        ) from error
     raise LiveSmokeError(
         f"{expectation.name}: no stable response after {len(responses)} analyses; "
-        f"last={responses[-1] if responses else None!r}"
+        f"last={responses[-1] if responses else None!r}",
+        probe=expectation.name,
     )
 
 
@@ -572,14 +729,20 @@ async def run_live_smoke(
 
     results: list[dict[str, object]] = []
     for expectation in probes:
-        payload = await probe_websocket(
+        payload, telemetry = await probe_websocket(
             host,
             port,
             expectation,
             sample_rate=sample_rate,
             timeout=timeout,
         )
-        results.append({"probe": expectation.name, "response": payload})
+        results.append(
+            {
+                "probe": expectation.name,
+                "response": payload,
+                "telemetry": telemetry,
+            }
+        )
     chord_expectation = ChordProbeExpectation(
         name="chord-c-major",
         label="C_major",
@@ -587,7 +750,7 @@ async def run_live_smoke(
         quality="major",
         frequencies=(261.625565, 329.627557, 391.995436),
     )
-    chord_payload = await probe_chord_websocket(
+    chord_payload, chord_telemetry = await probe_chord_websocket(
         host,
         port,
         chord_expectation,
@@ -595,7 +758,11 @@ async def run_live_smoke(
         timeout=timeout,
     )
     results.append(
-        {"probe": chord_expectation.name, "response": chord_payload}
+        {
+            "probe": chord_expectation.name,
+            "response": chord_payload,
+            "telemetry": chord_telemetry,
+        }
     )
     return results
 
