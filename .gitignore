@@ -61,6 +61,10 @@ credentials/
 /experiments/datasets/*/annotation/
 /experiments/datasets/*/audio_mono-mic/
 /experiments/datasets/*/source/
+
+# Guitar-TECHS holdout binaries are re-derivable from the recorded checksums
+/experiments/datasets/guitar-techs-14963133-p1-holdout/*.wav
+/experiments/datasets/guitar-techs-14963133-p1-holdout/*.mid
 /experiments/datasets/*/audio/
 /experiments/datasets/*/data/
 /experiments/datasets/*/.cache/
