@@ -9,7 +9,9 @@ SmartTuner FastAPI 应用入口
 接口概览：
 - GET  /api/tuning/health     : 健康检查
 - POST /api/tuning/analyze    : 单次调音分析（JSON body）
+- POST /api/chord/analyze     : 单窗 24 类和弦分析
 - WS   /ws/tuner              : 实时调音 WebSocket
+- WS   /ws/chord              : 逐窗和弦候选 WebSocket
 """
 
 from __future__ import annotations
@@ -23,6 +25,8 @@ from app.api.routes import router as rest_router
 from app.api.websocket import router as ws_router
 from app.api.piano import router as piano_router
 from app.api.piano_websocket import router as piano_ws_router
+from app.api.chord import router as chord_router
+from app.api.chord_websocket import router as chord_ws_router
 
 # ============================================================
 # 日志配置
@@ -41,7 +45,7 @@ app = FastAPI(
     title="SmartTuner API",
     description=(
         "基于音频时序特征的智能乐器调音与和弦练习辅助系统。\n\n"
-        "提供实时音高检测、音符识别和吉他调音分析功能。"
+        "提供实时音高检测、音符识别、吉他调音和 24 类大/小三和弦逐窗分析。"
     ),
     version="0.1.0",
 )
@@ -60,6 +64,8 @@ app.include_router(rest_router)
 app.include_router(ws_router)
 app.include_router(piano_router)
 app.include_router(piano_ws_router)
+app.include_router(chord_router)
+app.include_router(chord_ws_router)
 
 
 @app.get("/", tags=["root"])

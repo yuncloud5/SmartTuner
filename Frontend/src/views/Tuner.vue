@@ -1,6 +1,6 @@
 <template>
   <div class="tuner-view">
-    <nav><RouterLink to="/">吉他调音</RouterLink> <span>｜</span> <RouterLink to="/piano">钢琴单音</RouterLink></nav>
+    <nav><RouterLink to="/">吉他调音</RouterLink> <span>｜</span> <RouterLink to="/piano">钢琴单音</RouterLink> <span>｜</span> <RouterLink to="/chord">和弦识别</RouterLink> <span>｜</span> <RouterLink to="/practice">和弦练习</RouterLink></nav>
     <h1>SmartTuner - 智能乐器调音器</h1>
 
     <div v-if="!isConnected" class="connection-status">
@@ -35,6 +35,9 @@
     <div v-else class="tuner-content">
       <el-button type="danger" @click="disconnectWebSocket">停止调音</el-button>
       <p class="active-targets">本次目标（1→6）：{{ activeTargetNotes.join(' · ') }}</p>
+      <el-alert v-if="reconnecting" type="warning" :closable="false">
+        连接中断，正在自动重连；如需结束本次会话，请点击“停止调音”
+      </el-alert>
       
       <div class="tuner-display">
         <NoteDisplay />
@@ -65,6 +68,7 @@ import { computed, ref, watch, onUnmounted } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useTunerStore } from '@/stores/tuner'
 import { TunerWebSocket } from '@/api/websocket'
+import { buildBackendWebSocketUrl } from '@/config/backend'
 import { isSilenceResponse } from '@/types/tuner'
 import { MicrophoneCapture } from '@/audio/microphone'
 import NoteDisplay from '@/components/NoteDisplay.vue'
@@ -73,6 +77,7 @@ import PitchMeter from '@/components/PitchMeter.vue'
 const tunerStore = useTunerStore()
 const isConnected = ref(false)
 const connecting = ref(false)
+const reconnecting = ref(false)
 const connectionError = ref<string | null>(null)
 
 type TuningPreset = 'standard' | 'drop_d' | 'open_g' | 'custom'
@@ -96,6 +101,7 @@ const activeTargetNotes = computed(() => (
 
 let websocket: TunerWebSocket | null = null
 let microphone: MicrophoneCapture | null = null
+let lifecycleVersion = 0
 
 function loadCustomTargetNotes(): string[] {
   try {
@@ -128,35 +134,60 @@ watch(selectedPreset, (preset) => {
 
 // 连接WebSocket
 const connectWebSocket = async () => {
-  if (websocket && websocket.isConnected()) {
+  // 麦克风授权期间 websocket 尚未创建，仍需阻止重复点击开启第二个会话。
+  if (
+    connecting.value
+    || isConnected.value
+    || reconnecting.value
+    || websocket !== null
+    || microphone !== null
+  ) {
     return
   }
-  
+  const version = ++lifecycleVersion
   connecting.value = true
   connectionError.value = null
   
   try {
-    microphone = new MicrophoneCapture()
-    const sampleRate = await microphone.start((audioFrame) => {
-      websocket?.sendAudio(audioFrame)
+    // Validate deterministic deployment configuration before asking the user
+    // for microphone access. The query is added after the real sample rate is known.
+    const websocketUrl = new URL(buildBackendWebSocketUrl('/ws/tuner'))
+    const currentMicrophone = new MicrophoneCapture()
+    let currentWebSocket: TunerWebSocket | null = null
+    microphone = currentMicrophone
+    const sampleRate = await currentMicrophone.start((audioFrame) => {
+      if (version === lifecycleVersion && microphone === currentMicrophone) {
+        currentWebSocket?.sendAudio(audioFrame)
+      }
     })
+    if (version !== lifecycleVersion || microphone !== currentMicrophone) {
+      // stop() may have run while getUserMedia was pending; stop again after
+      // start resolves so any late-acquired browser resources are released.
+      await currentMicrophone.stop()
+      return
+    }
+
     const query = new URLSearchParams({ sample_rate: String(sampleRate) })
     // 标准吉他保持原始 URL；仅非标准预设传递目标音符。
     if (selectedPreset.value !== 'standard') {
       query.set('target_notes', JSON.stringify(activeTargetNotes.value))
     }
-    websocket = new TunerWebSocket(`ws://localhost:8000/ws/tuner?${query.toString()}`)
+    websocketUrl.search = query.toString()
+    currentWebSocket = new TunerWebSocket(websocketUrl.toString())
+    websocket = currentWebSocket
     
-    websocket.onOpen(() => {
+    currentWebSocket.onOpen(() => {
+      if (version !== lifecycleVersion || websocket !== currentWebSocket) return
       isConnected.value = true
       connecting.value = false
+      reconnecting.value = false
       console.log('WebSocket connected successfully')
     })
     
-    websocket.onMessage((data) => {
+    currentWebSocket.onMessage((data) => {
+      if (version !== lifecycleVersion || websocket !== currentWebSocket) return
       if ('error' in data) {
-        connectionError.value = data.error
-        void disconnectWebSocket()
+        void failSession(data.error, currentWebSocket, version)
         return
       }
       // 成功结果同样含有 silence:false；静音消息是否清屏由后端防抖结果决定。
@@ -171,40 +202,70 @@ const connectWebSocket = async () => {
       tunerStore.updateResult(data)
     })
     
-    websocket.onError((error) => {
+    currentWebSocket.onError((error) => {
+      if (version !== lifecycleVersion || websocket !== currentWebSocket) return
       console.error('WebSocket error:', error)
-      connectionError.value = '连接失败，请检查后端服务是否运行'
-      isConnected.value = false
+      void failSession('连接失败，请检查后端服务是否运行', currentWebSocket, version)
+    })
+    
+    currentWebSocket.onClose(() => {
+      if (version !== lifecycleVersion || websocket !== currentWebSocket) return
+      // 非显式关闭保留 TunerWebSocket 自身的自动重连及当前麦克风会话。
+      // 会话仍然存活，所以继续展示“停止调音”，避免用户误建第二个会话。
+      reconnecting.value = true
       connecting.value = false
     })
     
-    websocket.onClose(() => {
-      isConnected.value = false
-      connecting.value = false
-    })
-    
-    await websocket.connect()
+    await currentWebSocket.connect()
   } catch (error) {
-    console.error('Failed to connect WebSocket:', error)
-    connectionError.value = error instanceof Error && error.message.includes('麦克风')
-      ? error.message
-      : '连接失败，请检查麦克风权限、网络和后端服务'
-    isConnected.value = false
-    connecting.value = false
-    await microphone?.stop()
-    microphone = null
+    if (version === lifecycleVersion) {
+      console.error('Failed to connect WebSocket:', error)
+      connectionError.value = error instanceof Error && (
+        error.message.includes('麦克风')
+        || error.message.startsWith('VITE_BACKEND_WS_ORIGIN')
+      )
+        ? error.message
+        : '连接失败，请检查麦克风权限、网络和后端服务'
+      lifecycleVersion++
+      await releaseResources()
+      isConnected.value = false
+      connecting.value = false
+      reconnecting.value = false
+    }
   }
+}
+
+async function releaseResources(): Promise<void> {
+  // 先摘除引用，确保错误回调与 connect() rejection 并发清理时仍只释放一次。
+  const currentWebSocket = websocket
+  const currentMicrophone = microphone
+  websocket = null
+  microphone = null
+  reconnecting.value = false
+  currentWebSocket?.close()
+  await currentMicrophone?.stop()
+}
+
+async function failSession(
+  message: string,
+  source: TunerWebSocket,
+  version: number,
+): Promise<void> {
+  if (version !== lifecycleVersion || websocket !== source) return
+  connectionError.value = message
+  lifecycleVersion++
+  await releaseResources()
+  isConnected.value = false
+  connecting.value = false
+  tunerStore.reset()
 }
 
 // 断开WebSocket连接
 const disconnectWebSocket = async () => {
-  if (websocket) {
-    websocket.close()
-    websocket = null
-  }
-  await microphone?.stop()
-  microphone = null
+  lifecycleVersion++
+  await releaseResources()
   isConnected.value = false
+  connecting.value = false
   tunerStore.reset()
 }
 

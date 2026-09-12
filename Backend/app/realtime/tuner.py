@@ -21,6 +21,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Optional
 
 import numpy as np
@@ -29,6 +30,20 @@ from app.audio.preprocess import preprocess
 from app.music.note_converter import NoteInfo, frequency_to_note
 from app.pitch.pitch_detector import PitchDetector
 from app.tuning.tuning_engine import TuningEngine, TuningResult
+
+
+TUNER_ANALYSIS_CYCLES = 4.0
+TUNER_WINDOW_ALIGNMENT = 1024
+TUNER_MINIMUM_WINDOW_SIZE = 4096
+
+
+def _tuner_analysis_window_size(sample_rate: int, fmin: float) -> int:
+    """Choose a full-window YIN frame for the lowest configured frequency."""
+    minimum_samples = math.ceil(TUNER_ANALYSIS_CYCLES * sample_rate / fmin)
+    aligned_samples = (
+        math.ceil(minimum_samples / TUNER_WINDOW_ALIGNMENT) * TUNER_WINDOW_ALIGNMENT
+    )
+    return max(TUNER_MINIMUM_WINDOW_SIZE, aligned_samples)
 
 
 class RealTimeTuner:
@@ -49,6 +64,11 @@ class RealTimeTuner:
         音高检测频率下限（Hz），默认 50.0。
     fmax : float
         音高检测频率上限（Hz），默认 1000.0。
+    pitch_frame_length : int or None
+        YIN 单帧样本数。为 None 时按检测下限覆盖约四个周期并对齐到 1024 点；
+        钢琴会显式传入更长的七周期窗口。调音器本身不负责缓冲。
+    pitch_center : bool
+        YIN 是否使用中心补零，默认 False；实时路径先收满整个窗口，不依赖补零。
     apply_dc_removal : bool
         是否执行直流偏移去除，默认 True。
     apply_normalization : bool
@@ -79,14 +99,16 @@ class RealTimeTuner:
         tuning_engine: Optional[TuningEngine] = None,
         fmin: float = 50.0,
         fmax: float = 1000.0,
+        pitch_frame_length: int | None = None,
+        pitch_center: bool = False,
         apply_dc_removal: bool = True,
         apply_normalization: bool = True,
         silence_threshold: float = 1e-3,
     ) -> None:
         if sample_rate <= 0:
-            raise ValueError(
-                f"sample_rate 必须为正整数，当前值: {sample_rate}"
-            )
+            raise ValueError(f"sample_rate 必须为正整数，当前值: {sample_rate}")
+        if fmin <= 0:
+            raise ValueError(f"fmin 必须大于 0，当前值: {fmin}")
         if silence_threshold < 0:
             raise ValueError(
                 f"silence_threshold 不能小于 0，当前值: {silence_threshold}"
@@ -97,11 +119,19 @@ class RealTimeTuner:
         self._apply_normalization: bool = apply_normalization
         self._silence_threshold: float = silence_threshold
 
+        analysis_window_size = (
+            _tuner_analysis_window_size(sample_rate, fmin)
+            if pitch_frame_length is None
+            else pitch_frame_length
+        )
+
         # 组合已有模块（不重复实现算法）
         self._pitch_detector: PitchDetector = PitchDetector(
             sample_rate=sample_rate,
             fmin=fmin,
             fmax=fmax,
+            frame_length=analysis_window_size,
+            center=pitch_center,
         )
         self._tuning_engine: TuningEngine = (
             tuning_engine
@@ -117,6 +147,32 @@ class RealTimeTuner:
     def sample_rate(self) -> int:
         """当前采样率（Hz）。"""
         return self._sample_rate
+
+    @property
+    def analysis_window_size(self) -> int:
+        """当前 YIN 路径要求调用方提供的完整窗口样本数。"""
+        return self._pitch_detector.frame_length
+
+    @property
+    def analysis_config(self) -> dict[str, object]:
+        """Expose the exact pitch path parameters for experiment reports.
+
+        This is intentionally read-only evidence metadata.  Runtime code still
+        configures the detector through the constructor, so an evaluation
+        report cannot silently mutate product behavior.
+        """
+        return {
+            "pitch_algorithm": "librosa.yin",
+            "sample_rate": self._sample_rate,
+            "fmin_hz": self._pitch_detector.fmin,
+            "fmax_hz": self._pitch_detector.fmax,
+            "frame_length_samples": self._pitch_detector.frame_length,
+            "center": self._pitch_detector.center,
+            "frequency_aggregation": "median-valid-f0-then-round-0.1Hz",
+            "raw_rms_silence_threshold": self._silence_threshold,
+            "dc_removal": self._apply_dc_removal,
+            "peak_normalization": self._apply_normalization,
+        }
 
     @property
     def tuning_engine(self) -> TuningEngine:

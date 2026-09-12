@@ -1,0 +1,731 @@
+{
+  "dataset": "Isolated Guitar Chords Dataset",
+  "files": [
+    {
+      "path": "data/Test/A#/A#_acoustic_guitar_fender_fa_series_test_1.wav",
+      "sha256": "54333d7a4b1d31dc631bd392ab1ae716ffb93671b5c2cf4b9a7bb22e06fa8d6f",
+      "size": 500356
+    },
+    {
+      "path": "data/Test/A#/A#_acoustic_guitar_fender_fa_series_test_2.wav",
+      "sha256": "f5e27bf49ce4ec7b47797ed5a4c716752dda4cee04d5ed7b9d78f48cfe6b7b82",
+      "size": 551396
+    },
+    {
+      "path": "data/Test/A#/A#_acoustic_guitar_fender_fa_series_test_3.wav",
+      "sha256": "4cd2fe63f5e6c49a87fc33d44eec0db682748a19b6cabe41f7170cf249f62721",
+      "size": 530276
+    },
+    {
+      "path": "data/Test/A#/A#_acoustic_guitar_fender_fa_series_test_4.wav",
+      "sha256": "deda13084df9ae71b2caa9e73beb6af2f38e4d195e605a76356cf2b27c58c212",
+      "size": 528516
+    },
+    {
+      "path": "data/Test/A#/A#_acoustic_guitar_fender_fa_series_test_5.wav",
+      "sha256": "659df4f1c94f61ab26f867537a20fa196cdf6f294dac19493e27097a44e49490",
+      "size": 517956
+    },
+    {
+      "path": "data/Test/A#/A#_acoustic_guitar_fender_fa_series_test_6.wav",
+      "sha256": "88c413d4bab0711b7cc1d6928e88d6cef01db281044664f0de0906e412bd7d00",
+      "size": 561956
+    },
+    {
+      "path": "data/Test/A#m/A#m_acoustic_guitar_fender_fa_series_test_1.wav",
+      "sha256": "5e710b9a9a5a2ee418763cb78b9dd3d219e408ac0caa8b3eda51df321e2da4e8",
+      "size": 512676
+    },
+    {
+      "path": "data/Test/A#m/A#m_acoustic_guitar_fender_fa_series_test_2.wav",
+      "sha256": "097757f06a150795afaa4b43dcb78c17b37c91cb6d5b4aa985baa20b45357761",
+      "size": 505636
+    },
+    {
+      "path": "data/Test/A#m/A#m_acoustic_guitar_fender_fa_series_test_3.wav",
+      "sha256": "a3138ce461e747706a2c307cc4d068d635794867c1b90b1ea3cbdf702891d4cc",
+      "size": 530276
+    },
+    {
+      "path": "data/Test/A#m/A#m_acoustic_guitar_fender_fa_series_test_4.wav",
+      "sha256": "1ac4bab4dceb95ada825c0da7d18d371abf4632e2ee1d2af3b920c3ff7555d3b",
+      "size": 512676
+    },
+    {
+      "path": "data/Test/A#m/A#m_acoustic_guitar_fender_fa_series_test_5.wav",
+      "sha256": "95c4e909a2a654b55213da2f4b12a1e2160d7c2fd30d32749af7c5a4a918e9a1",
+      "size": 539076
+    },
+    {
+      "path": "data/Test/A#m/A#m_acoustic_guitar_fender_fa_series_test_6.wav",
+      "sha256": "7ff6617afc6a44c7572b683f90c3b962345c25beedebd4aadbb283f163ceb043",
+      "size": 502116
+    },
+    {
+      "path": "data/Test/A/A_acoustic_guitar_fender_fa_series_test_1.wav",
+      "sha256": "0d0e2f30a44ba72f3ec912aee3cbb1c48299ea57aae9a73c96cf94fa0ae87bc3",
+      "size": 496836
+    },
+    {
+      "path": "data/Test/A/A_acoustic_guitar_fender_fa_series_test_2.wav",
+      "sha256": "cef6d06c53efbcd2c291578684fd09a82c56338f3dc0f29dec6edb57e7ef4779",
+      "size": 551396
+    },
+    {
+      "path": "data/Test/A/A_acoustic_guitar_fender_fa_series_test_3.wav",
+      "sha256": "a98448c718973533ec7893780530f3af8a9c199c15f818a9d64904013f915db8",
+      "size": 519716
+    },
+    {
+      "path": "data/Test/A/A_acoustic_guitar_fender_fa_series_test_4.wav",
+      "sha256": "9fa78cad0c682dc664a81b431095a5b55a7a5b1dff8f73588235d1b862137db1",
+      "size": 540836
+    },
+    {
+      "path": "data/Test/A/A_acoustic_guitar_fender_fa_series_test_5.wav",
+      "sha256": "c9db1a3b7fe40370044b9ecf338a9948e159473dfd0f2cf3a4cb1b9d9a4a2c3e",
+      "size": 514436
+    },
+    {
+      "path": "data/Test/A/A_acoustic_guitar_fender_fa_series_test_6.wav",
+      "sha256": "de054370a306731dd3ae5d6cb357159a4720289c9b45ceaf116546faa46423c3",
+      "size": 530276
+    },
+    {
+      "path": "data/Test/Am/Am_acoustic_guitar_fender_fa_series_test_1.wav",
+      "sha256": "fc98327e06363f8bbea338dc5d22bf7a3a5353326742f7610a60f65a0bdadb06",
+      "size": 523236
+    },
+    {
+      "path": "data/Test/Am/Am_acoustic_guitar_fender_fa_series_test_2.wav",
+      "sha256": "cf192a51bb47f66379fdffb8f1c34940449df9dad3846e4f220c9b95b9426c09",
+      "size": 503876
+    },
+    {
+      "path": "data/Test/Am/Am_acoustic_guitar_fender_fa_series_test_3.wav",
+      "sha256": "8ae226bfa9086683ca7415d55c31ed2a5532759ecc4e9dc1257f63bd2738073c",
+      "size": 537316
+    },
+    {
+      "path": "data/Test/Am/Am_acoustic_guitar_fender_fa_series_test_4.wav",
+      "sha256": "d8a0cb965070e990dfebe7df56668bdb9733feae71eec1d6aa44afec52796047",
+      "size": 496836
+    },
+    {
+      "path": "data/Test/Am/Am_acoustic_guitar_fender_fa_series_test_5.wav",
+      "sha256": "cf23217c76a6e3ffd8ad5b80f0ffa1335592409ee49cf28e248b9ac580bcdf05",
+      "size": 509156
+    },
+    {
+      "path": "data/Test/Am/Am_acoustic_guitar_fender_fa_series_test_6.wav",
+      "sha256": "49503f1a05b26c09e3be796f69a2e29685cf2e83dc08147f4968b912462109bf",
+      "size": 526756
+    },
+    {
+      "path": "data/Test/B/B_acoustic_guitar_fender_fa_series_test_1.wav",
+      "sha256": "9234f19a3642f08a19259c3b946dc8be8659011a241f3220b62b175059be729f",
+      "size": 510916
+    },
+    {
+      "path": "data/Test/B/B_acoustic_guitar_fender_fa_series_test_2.wav",
+      "sha256": "132f5a49b137bc5391bec03c0e40445441d239202857aeb8c87a6cc1d6a9f6ad",
+      "size": 533796
+    },
+    {
+      "path": "data/Test/B/B_acoustic_guitar_fender_fa_series_test_3.wav",
+      "sha256": "f9552ee0a5e1960fdee259530d7c14e4a76b4bcd33a30b461216a41ab172d75c",
+      "size": 570756
+    },
+    {
+      "path": "data/Test/B/B_acoustic_guitar_fender_fa_series_test_4.wav",
+      "sha256": "6bd9176ccb4b117c539a67a7ae59633aab445616a0b52d2986879ce09663c11b",
+      "size": 470436
+    },
+    {
+      "path": "data/Test/B/B_acoustic_guitar_fender_fa_series_test_5.wav",
+      "sha256": "e228f440e4721e4dd7e4412421d768438223de0780963a082b07ba0019c8d1c3",
+      "size": 604196
+    },
+    {
+      "path": "data/Test/B/B_acoustic_guitar_fender_fa_series_test_6.wav",
+      "sha256": "4dfdb96a51c34b145c8448b3cf6df07c038a7b8ffd906ecb0b52ff049800e92a",
+      "size": 537316
+    },
+    {
+      "path": "data/Test/Bm/Bm_acoustic_guitar_fender_fa_series_1.wav",
+      "sha256": "586dd07f9719f1797276ed4f5246e30fa89c674e750582aed7af0f6406286528",
+      "size": 489796
+    },
+    {
+      "path": "data/Test/Bm/Bm_acoustic_guitar_fender_fa_series_3.wav",
+      "sha256": "3151bed909c6eaf228b25467e596d1cdf4a507ee1a724fabe6c5c8ccda4bc441",
+      "size": 500356
+    },
+    {
+      "path": "data/Test/Bm/Bm_acoustic_guitar_fender_fa_series_5.wav",
+      "sha256": "7de05e95ddd0b1dc28c0f63622e7eab1031a551b157a5748d5e14f676a2de054",
+      "size": 516196
+    },
+    {
+      "path": "data/Test/Bm/Bm_acoustic_guitar_fender_fa_series_7.wav",
+      "sha256": "5d9de52b4b907d73c272e5c9d8fc2cdc4d39264b66a3cd6e191449b8a8d09961",
+      "size": 526756
+    },
+    {
+      "path": "data/Test/Bm/Bm_acoustic_guitar_fender_fa_series_8.wav",
+      "sha256": "be1b26e3f014b1a16a37686466d9423b66d143126e6af401049d8c1a806d1e5c",
+      "size": 523236
+    },
+    {
+      "path": "data/Test/Bm/Bm_acoustic_guitar_fender_fa_series_test_6.wav",
+      "sha256": "0460165f17b7e175025267acea112439aae72d5ecbe26e2e487bd5ca81335f2e",
+      "size": 524996
+    },
+    {
+      "path": "data/Test/C#/C#_acoustic_guitar_fender_fa_series_test_1.wav",
+      "sha256": "d7326c263764173f4e863bb332f84685883690cd5c6c72ad3ad1d985a55fa176",
+      "size": 486276
+    },
+    {
+      "path": "data/Test/C#/C#_acoustic_guitar_fender_fa_series_test_2.wav",
+      "sha256": "dce7309b2f841b818ae29ddc10cdf6b32647819d213cfaf6b2dfcbfb3a44a336",
+      "size": 488036
+    },
+    {
+      "path": "data/Test/C#/C#_acoustic_guitar_fender_fa_series_test_3.wav",
+      "sha256": "a273332d03325ad5be34e4428145a3b106f6f0155f17af1529f59eae4ba21400",
+      "size": 500356
+    },
+    {
+      "path": "data/Test/C#/C#_acoustic_guitar_fender_fa_series_test_4.wav",
+      "sha256": "dabc7f9145b3d22ac8728165970e84ec51cf30117df71d9cb1fce47b834e3e29",
+      "size": 530276
+    },
+    {
+      "path": "data/Test/C#/C#_acoustic_guitar_fender_fa_series_test_5.wav",
+      "sha256": "0af51120ad42db592cec4e290b3071edfac9446b673befb201abcba5be1fec30",
+      "size": 528516
+    },
+    {
+      "path": "data/Test/C#/C#_acoustic_guitar_fender_fa_series_test_6.wav",
+      "sha256": "0562f1504dba018861d470c427c40e64e2f54183af9ef19c0cd1fdf6ad44a38c",
+      "size": 475716
+    },
+    {
+      "path": "data/Test/C#m/C#m_acoustic_guitar_fende r_fa_series_test_1.wav",
+      "sha256": "dd80c8fd28a689f14c2a2c1f233b02ee02f80cd1247431b42a89550e521b2dc8",
+      "size": 496836
+    },
+    {
+      "path": "data/Test/C#m/C#m_acoustic_guitar_fende r_fa_series_test_2.wav",
+      "sha256": "b1b73b2afc6b7a22ff8f20d8cc230b3dc14fcdc3e80abb81dce0eced1256afd6",
+      "size": 512676
+    },
+    {
+      "path": "data/Test/C#m/C#m_acoustic_guitar_fende r_fa_series_test_3.wav",
+      "sha256": "8ee8dc6853881347c102c794abbda8a730fef34514c8277516da9a2ae41f702e",
+      "size": 514436
+    },
+    {
+      "path": "data/Test/C#m/C#m_acoustic_guitar_fende r_fa_series_test_4.wav",
+      "sha256": "b49c4c64fec6e3ee7a1fdd9889de50d5c58f9851c7e39fd4f9d601c0669d6d0b",
+      "size": 509156
+    },
+    {
+      "path": "data/Test/C#m/C#m_acoustic_guitar_fende r_fa_series_test_5.wav",
+      "sha256": "d4a1e627b504d9927fa17b86bd9cb0febfd82dbb06ea57a2f8a9fa8000b2900e",
+      "size": 517956
+    },
+    {
+      "path": "data/Test/C#m/C#m_acoustic_guitar_fende r_fa_series_test_6.wav",
+      "sha256": "0095005044c5e0872a1f7a6ee22f45bb0e1c52914fa2c0e6685ca64f93222402",
+      "size": 507396
+    },
+    {
+      "path": "data/Test/C/C_acoustic_guitar_fender_fa_series_test_1.wav",
+      "sha256": "83f5e9c2c840bcda06353c8dfeb1bf2a5a61c038461668daaea48a1bab65e3b5",
+      "size": 540836
+    },
+    {
+      "path": "data/Test/C/C_acoustic_guitar_fender_fa_series_test_2.wav",
+      "sha256": "fa1b4fefd2b72ff99794a0d26eb520d6b81fe72be382dcec6c06da0ceae17ae8",
+      "size": 561956
+    },
+    {
+      "path": "data/Test/C/C_acoustic_guitar_fender_fa_series_test_3.wav",
+      "sha256": "128cda1a89454a34444f011f72cd3b4c1b6092e184c466256cfb07943e5eb4c5",
+      "size": 509156
+    },
+    {
+      "path": "data/Test/C/C_acoustic_guitar_fender_fa_series_test_4.wav",
+      "sha256": "bf79152e42fca2c64e180bb8b6aa1525e2eb2a9eaec29e98ad849372bbc14122",
+      "size": 517956
+    },
+    {
+      "path": "data/Test/C/C_acoustic_guitar_fender_fa_series_test_5.wav",
+      "sha256": "2c3b6ac13131775e2eb5f5af61dbef26f3b7cb3de82c3ed2c6adb0788e0f48a4",
+      "size": 547876
+    },
+    {
+      "path": "data/Test/C/C_acoustic_guitar_fender_fa_series_test_6.wav",
+      "sha256": "3e278f973d38cca9216667d481e52f7eb8e820ec50ff1d6d5a1fb9a0ad8723ec",
+      "size": 539076
+    },
+    {
+      "path": "data/Test/Cm/Cm_acoustic_guitar_fende r_fa_series_test_1.wav",
+      "sha256": "082097a08628ef3a4398e27e616631e5b132635a3758dbda6b6ef1a4d329e931",
+      "size": 503876
+    },
+    {
+      "path": "data/Test/Cm/Cm_acoustic_guitar_fende r_fa_series_test_2.wav",
+      "sha256": "5aec723d741fc3654bcc7bc820fa06fe5a8e68e2453709a82e4a6188c3cd079c",
+      "size": 542596
+    },
+    {
+      "path": "data/Test/Cm/Cm_acoustic_guitar_fende r_fa_series_test_3.wav",
+      "sha256": "047ef5abef8ec521e589c813fe1062a49d5167e64ca59c0b2b3488242a68ea71",
+      "size": 502116
+    },
+    {
+      "path": "data/Test/Cm/Cm_acoustic_guitar_fende r_fa_series_test_4.wav",
+      "sha256": "3d7a48a2a1a33f47a97a54f921d8a82243a6a20f31e5a3371374d7acc40db08c",
+      "size": 568996
+    },
+    {
+      "path": "data/Test/Cm/Cm_acoustic_guitar_fende r_fa_series_test_5.wav",
+      "sha256": "59af86b012520950afadefdf9f968d48d9a6d2b000c52d919492289a816488b1",
+      "size": 502116
+    },
+    {
+      "path": "data/Test/Cm/Cm_acoustic_guitar_fende r_fa_series_test_6.wav",
+      "sha256": "d11ec114ae5ad0c4c3c415ef517aac3bf95e0ef58b6e275f2d5c260e35afd0f2",
+      "size": 507396
+    },
+    {
+      "path": "data/Test/D#/D#_acoustic_guitar_fender_fa_series_test_1.wav",
+      "sha256": "37213e5914386353986edbf35e19738181bbc6b42cd69f5e16f3f5d3afd01703",
+      "size": 510916
+    },
+    {
+      "path": "data/Test/D#/D#_acoustic_guitar_fender_fa_series_test_2.wav",
+      "sha256": "7b3fdddadc2778f58954881063277837900b012714236cdce74358aa2187a4f2",
+      "size": 510916
+    },
+    {
+      "path": "data/Test/D#/D#_acoustic_guitar_fender_fa_series_test_3.wav",
+      "sha256": "5a159ef804929de7072a78eb646b73c7730c222ebcead2003017668227b1df5a",
+      "size": 514436
+    },
+    {
+      "path": "data/Test/D#/D#_acoustic_guitar_fender_fa_series_test_4.wav",
+      "sha256": "6f1bb0e8e28e41bd8998bed338bf472df8904df7e4b6af17db9b8d1de4cb6649",
+      "size": 540836
+    },
+    {
+      "path": "data/Test/D#/D#_acoustic_guitar_fender_fa_series_test_5.wav",
+      "sha256": "0148dbe2bd0121a9650e43055c6e21317b7fb9cda00afface076bf6b1de49f46",
+      "size": 528516
+    },
+    {
+      "path": "data/Test/D#/D#_acoustic_guitar_fender_fa_series_test_6.wav",
+      "sha256": "0d8154d8116e5880be6d10e2451f7abde9dd139eda3d4cbdf5817114552068b4",
+      "size": 505636
+    },
+    {
+      "path": "data/Test/D#m/D#m_acoustic_guitar_fender_fa_series_test_1.wav",
+      "sha256": "658ef6be642d5504b42f9f63cd88c30c766199b39b0ed15ffcf68a39dade9359",
+      "size": 530276
+    },
+    {
+      "path": "data/Test/D#m/D#m_acoustic_guitar_fender_fa_series_test_2.wav",
+      "sha256": "abfc2b12171f35e2b145f11f73af608b3058bfb470ed038ae5243767d7550cd6",
+      "size": 484516
+    },
+    {
+      "path": "data/Test/D#m/D#m_acoustic_guitar_fender_fa_series_test_3.wav",
+      "sha256": "2a1b8060427242cd9e9863d4dee457ed49bc6713b4658c49422e9bac949964be",
+      "size": 556676
+    },
+    {
+      "path": "data/Test/D#m/D#m_acoustic_guitar_fender_fa_series_test_4.wav",
+      "sha256": "37285517dc88d068e056b55a91bb55e95c002affd8dbb355126bca6891d35397",
+      "size": 505636
+    },
+    {
+      "path": "data/Test/D#m/D#m_acoustic_guitar_fender_fa_series_test_5.wav",
+      "sha256": "32692b71698e3a068e1c0f0311bb121f02959b04aaf85617c311a218ad2fd6e6",
+      "size": 560196
+    },
+    {
+      "path": "data/Test/D#m/D#m_acoustic_guitar_fender_fa_series_test_6.wav",
+      "sha256": "4e214de7b904bcaca8deba4647727222433ed8b097ac195df6dc6f63188329ac",
+      "size": 540836
+    },
+    {
+      "path": "data/Test/D/D_acoustic_guitar_fender_fa_series_test_1.wav",
+      "sha256": "ede24bb843d4772d8344d9d6367083716fe78a1e805fbdaa6489654f7ddcfb10",
+      "size": 502116
+    },
+    {
+      "path": "data/Test/D/D_acoustic_guitar_fender_fa_series_test_2.wav",
+      "sha256": "bc1cfdc4c6a8e2efffffd03709f83f12b3ebfa170eb7e96e10f51d61e8180561",
+      "size": 507396
+    },
+    {
+      "path": "data/Test/D/D_acoustic_guitar_fender_fa_series_test_3.wav",
+      "sha256": "6607da516bac9620415e935ccc9170eae6c9d45391e42eeee1d77b8a51a9c42f",
+      "size": 526756
+    },
+    {
+      "path": "data/Test/D/D_acoustic_guitar_fender_fa_series_test_4.wav",
+      "sha256": "de39ecb6a4d1f3ce423b747d8d239551ba5d2746f915332948a3fa43139827cb",
+      "size": 551396
+    },
+    {
+      "path": "data/Test/D/D_acoustic_guitar_fender_fa_series_test_5.wav",
+      "sha256": "f3d3d757b51cd3089d5367afeb13c29c3b49474c95426b17e6b2609065015541",
+      "size": 514436
+    },
+    {
+      "path": "data/Test/D/D_acoustic_guitar_fender_fa_series_test_6.wav",
+      "sha256": "ec2ef56701866ae16c4424afd2b21d1dbf5cda84f011ae5e0d7ed5cf08bbf5a6",
+      "size": 570756
+    },
+    {
+      "path": "data/Test/Dm/Dm_acoustic_guitar_fender_fa_series_test_1.wav",
+      "sha256": "44864b7bdb71cc8db28924f90607770228e5bf83c8cb87710e09c52e044faecc",
+      "size": 503876
+    },
+    {
+      "path": "data/Test/Dm/Dm_acoustic_guitar_fender_fa_series_test_2.wav",
+      "sha256": "048c05e1dd0e62a7fdb4537483bb01c389f89cca4d26d555fd61db4b7ff7d77c",
+      "size": 537316
+    },
+    {
+      "path": "data/Test/Dm/Dm_acoustic_guitar_fender_fa_series_test_3.wav",
+      "sha256": "3b905abaf7a12379d031c4378f6290730387c724149a5dad9c528b10e2b9b0f1",
+      "size": 535556
+    },
+    {
+      "path": "data/Test/Dm/Dm_acoustic_guitar_fender_fa_series_test_4.wav",
+      "sha256": "b93dac11f23b6b56f9d3553769f9c45c52d8ecf537bb54722869b694b58c98db",
+      "size": 568996
+    },
+    {
+      "path": "data/Test/Dm/Dm_acoustic_guitar_fender_fa_series_test_5.wav",
+      "sha256": "e032e7c29752c5e96dc98ace4e24018aaaf425911b395611cf5d8ce6baa3ffea",
+      "size": 540836
+    },
+    {
+      "path": "data/Test/Dm/Dm_acoustic_guitar_fender_fa_series_test_6.wav",
+      "sha256": "384c05ca91a64cea8cda1f4851985584df107692b6ba8db138044ed1e5012c8e",
+      "size": 519716
+    },
+    {
+      "path": "data/Test/E/E_acoustic_guitar_fender_fa_series_test_1.wav",
+      "sha256": "efe44f47ce172561f750fe420d63c4cbdf6b77cf699cb3209568b75a642a7a54",
+      "size": 527044
+    },
+    {
+      "path": "data/Test/E/E_acoustic_guitar_fender_fa_series_test_2.wav",
+      "sha256": "eab45ab3da8fd93c093a83f320551e507551c72f54ab8e3e0848d23a7659d15f",
+      "size": 482756
+    },
+    {
+      "path": "data/Test/E/E_acoustic_guitar_fender_fa_series_test_3.wav",
+      "sha256": "7f94602167022db424c7875249738bc1581a1f6e38564d5b5f93ecb3789851db",
+      "size": 537316
+    },
+    {
+      "path": "data/Test/E/E_acoustic_guitar_fender_fa_series_test_4.wav",
+      "sha256": "446551411ec6626341515d97d40af2a32c045244dd05894677cad6658cf7b696",
+      "size": 496836
+    },
+    {
+      "path": "data/Test/E/E_acoustic_guitar_fender_fa_series_test_5.wav",
+      "sha256": "0d73fdd2948016de5a728894a17f2357dc44f33e0046e53ea871ded909d2ec8d",
+      "size": 512676
+    },
+    {
+      "path": "data/Test/E/E_acoustic_guitar_fender_fa_series_test_6.wav",
+      "sha256": "3e1da5e55718bdd2256a680e5043a60fbeff983d3272d090301330b40eed879c",
+      "size": 498596
+    },
+    {
+      "path": "data/Test/Em/Em_acoustic_guitar_fender_fa_series_test_1.wav",
+      "sha256": "da7ce8ed45d49f3b48a64394a4f49a87d8c34115599046aa4e94ebf02ca6efe2",
+      "size": 523236
+    },
+    {
+      "path": "data/Test/Em/Em_acoustic_guitar_fender_fa_series_test_2.wav",
+      "sha256": "3a3f78571debfe563033e4fae39664acdfaf7849ab11b3236b4a0375742f7e20",
+      "size": 558436
+    },
+    {
+      "path": "data/Test/Em/Em_acoustic_guitar_fender_fa_series_test_3.wav",
+      "sha256": "beeacd6c40252c58102f9b59cbfc0de74f326f3cb82d4eb61caef0ba5c67b136",
+      "size": 542596
+    },
+    {
+      "path": "data/Test/Em/Em_acoustic_guitar_fender_fa_series_test_4.wav",
+      "sha256": "3d7b027896f1463de2e5746a23d1c977d1530d721e529268598346bf6c8fe9c0",
+      "size": 558436
+    },
+    {
+      "path": "data/Test/Em/Em_acoustic_guitar_fender_fa_series_test_5.wav",
+      "sha256": "b62324a28a7fdd3e579f656c107a1638ee404e2af84225e2c007d0ff8843725b",
+      "size": 553156
+    },
+    {
+      "path": "data/Test/Em/Em_acoustic_guitar_fender_fa_series_test_6.wav",
+      "sha256": "fb1711f71486eeddff901b8f9b95522f761ab0ac6c28f4e8ac52c12de606b48c",
+      "size": 553156
+    },
+    {
+      "path": "data/Test/F#/F#_acoustic_guitar_fender_fa_series_test_1.wav",
+      "sha256": "30bce00dc8f6f962e2bfd7bcb99dd85f84631511c5692665d8f4e73718625d9e",
+      "size": 512676
+    },
+    {
+      "path": "data/Test/F#/F#_acoustic_guitar_fender_fa_series_test_2.wav",
+      "sha256": "b02289913b73d86f217a39998c6abdccf7897e89682ceb3c27e0496917d47242",
+      "size": 528516
+    },
+    {
+      "path": "data/Test/F#/F#_acoustic_guitar_fender_fa_series_test_3.wav",
+      "sha256": "54fa7564ad158f4874cb9c04ebe1a22e5c90ee7be2b02330200c94ee1876fa96",
+      "size": 482756
+    },
+    {
+      "path": "data/Test/F#/F#_acoustic_guitar_fender_fa_series_test_4.wav",
+      "sha256": "9d22b6fb47051d34ec181f0ab5aa3f7fb116d3a5eae038981a5e111682f80d7c",
+      "size": 503876
+    },
+    {
+      "path": "data/Test/F#/F#_acoustic_guitar_fender_fa_series_test_5.wav",
+      "sha256": "0cd331053e8c4f1e98ac135b61f1777b7a88bbce22ffce24109c94f64570ca25",
+      "size": 489796
+    },
+    {
+      "path": "data/Test/F#/F#_acoustic_guitar_fender_fa_series_test_6.wav",
+      "sha256": "432dae904d8d0fc1e512af5923fde9cc6851d117ecc02bad7f9739b9aa647af9",
+      "size": 553156
+    },
+    {
+      "path": "data/Test/F#m/F#m_acoustic_guitar_fender_fa_series_test_1.wav",
+      "sha256": "325bc109151ed947af8c4fe727ca1efe214c2439750374a64e1194ea9a0b9fe7",
+      "size": 486276
+    },
+    {
+      "path": "data/Test/F#m/F#m_acoustic_guitar_fender_fa_series_test_2.wav",
+      "sha256": "f9d66b8ad9be94f95b901eed2a1811ef5dd4cd5384567d1eef8974bceeae5765",
+      "size": 523236
+    },
+    {
+      "path": "data/Test/F#m/F#m_acoustic_guitar_fender_fa_series_test_3.wav",
+      "sha256": "84cf7df77b3a09ae5751f72b2eab9577abedc2b0eadfeb9d748fb5113da15713",
+      "size": 517956
+    },
+    {
+      "path": "data/Test/F#m/F#m_acoustic_guitar_fender_fa_series_test_4.wav",
+      "sha256": "118fb4da210f8fa7d7995b3bc3434e68ff94985cb53a224b7b78227cc6f6455c",
+      "size": 500356
+    },
+    {
+      "path": "data/Test/F#m/F#m_acoustic_guitar_fender_fa_series_test_5.wav",
+      "sha256": "c970dacd9f1aa2de6843d1d6af335466f3e6238d3738526d9da165c41262305b",
+      "size": 512676
+    },
+    {
+      "path": "data/Test/F#m/F#m_acoustic_guitar_fender_fa_series_test_6.wav",
+      "sha256": "d43cdabd3e3c19f3e93956d7317d8ae6dc074927ba9f210e6cb29b4a76b3264b",
+      "size": 517956
+    },
+    {
+      "path": "data/Test/F/F_acoustic_guitar_fender_ fa_series_test_1.wav",
+      "sha256": "31bab57209e8e40dc123ece01e9fd01a3232db5823be9c3730c3294d7ed0e38e",
+      "size": 510916
+    },
+    {
+      "path": "data/Test/F/F_acoustic_guitar_fender_ fa_series_test_2.wav",
+      "sha256": "6c6e2c358601040e63a598f762e9084c1fabd5d387f3400e2e86f22419d7da6a",
+      "size": 560196
+    },
+    {
+      "path": "data/Test/F/F_acoustic_guitar_fender_ fa_series_test_3.wav",
+      "sha256": "e092a66b0579d3b90153e02f2ec8f8ab6f3e180c10e506c2de7ba638bbabb551",
+      "size": 535556
+    },
+    {
+      "path": "data/Test/F/F_acoustic_guitar_fender_ fa_series_test_4.wav",
+      "sha256": "ca042195243ae47ec3a9a146f5d2a7709b4d861b2ba8fb3a9679cb8b48238572",
+      "size": 523236
+    },
+    {
+      "path": "data/Test/F/F_acoustic_guitar_fender_ fa_series_test_5.wav",
+      "sha256": "ece9d31b2530c071cfda45bfaeb2515101707c7b1c212bf558b483148da32c20",
+      "size": 524996
+    },
+    {
+      "path": "data/Test/F/F_acoustic_guitar_fender_ fa_series_test_6.wav",
+      "sha256": "5762af5c2106d331b2358f40cc08ac21b2d01de709850eda594d9d17be48b14d",
+      "size": 510916
+    },
+    {
+      "path": "data/Test/Fm/Fm_acoustic_guitar_fender_fa_series_test_1.wav",
+      "sha256": "be4d123ebf92bf622fbb4808830d2d5234b72f5b0f0645bcf79bc5b41665ab99",
+      "size": 498596
+    },
+    {
+      "path": "data/Test/Fm/Fm_acoustic_guitar_fender_fa_series_test_2.wav",
+      "sha256": "8e37c5546590e0d244d03bb59cc246f0063c80817e3764d142a0ae99409dba73",
+      "size": 554916
+    },
+    {
+      "path": "data/Test/Fm/Fm_acoustic_guitar_fender_fa_series_test_3.wav",
+      "sha256": "91799aee8764bc687b16e59f346460534a85b787f1a0f8761ac26d72915953d7",
+      "size": 533796
+    },
+    {
+      "path": "data/Test/Fm/Fm_acoustic_guitar_fender_fa_series_test_4.wav",
+      "sha256": "aba69ff4c829bf0c2b975d6d7e28dd3eb4b9d7834d5f7739aeec42fc6392619b",
+      "size": 547876
+    },
+    {
+      "path": "data/Test/Fm/Fm_acoustic_guitar_fender_fa_series_test_5.wav",
+      "sha256": "9744cd8d1ea8b5871b35b9c3acf00718e2bbe8fa3992332fe031d71962ba4647",
+      "size": 509156
+    },
+    {
+      "path": "data/Test/Fm/Fm_acoustic_guitar_fender_fa_series_test_6.wav",
+      "sha256": "975cbab8d0058c84febc4b1ce4f0cae9defa6c8ca37c0ffe5a948a480c3251cb",
+      "size": 532036
+    },
+    {
+      "path": "data/Test/G#/G#_acoustic_guitar_fender_fa_series_test_1.wav",
+      "sha256": "e1f457d495d3d4b92bd07bef3eec4be2c4dd4b03a5ad34e7bb7740b5c35fd63b",
+      "size": 535556
+    },
+    {
+      "path": "data/Test/G#/G#_acoustic_guitar_fender_fa_series_test_2.wav",
+      "sha256": "4158de0720b1019995471df9fc3d3b29e9ff0f238c8873d8f8f27ba61c09bef0",
+      "size": 502116
+    },
+    {
+      "path": "data/Test/G#/G#_acoustic_guitar_fender_fa_series_test_3.wav",
+      "sha256": "7c2eb8797c7fa7674445d0ea4914c7380dc4d422c446afd378268cb38efbdf7b",
+      "size": 507396
+    },
+    {
+      "path": "data/Test/G#/G#_acoustic_guitar_fender_fa_series_test_4.wav",
+      "sha256": "fe7b770e1fe521ffe05ba0781abf54afbf60ba98ccf6d670e7b4d605730d5092",
+      "size": 498596
+    },
+    {
+      "path": "data/Test/G#/G#_acoustic_guitar_fender_fa_series_test_5.wav",
+      "sha256": "fa1cc6009d539b3b1f0984f56f8cd625da81821593a293d45d1e3559c253a7de",
+      "size": 459876
+    },
+    {
+      "path": "data/Test/G#/G#_acoustic_guitar_fender_fa_series_test_6.wav",
+      "sha256": "6b4e321e7734c1070e3b71e96cd84acda451c63876379b2e1de68d9f09412be6",
+      "size": 544356
+    },
+    {
+      "path": "data/Test/G#m/G#m_acoustic_guitar_fender_fa_series_test_1.wav",
+      "sha256": "9d3766120e70fe4df5e3b4a37026d3ca11ae5ea9036ac940e3a93420a888cfd4",
+      "size": 507396
+    },
+    {
+      "path": "data/Test/G#m/G#m_acoustic_guitar_fender_fa_series_test_2.wav",
+      "sha256": "2200713159230c62eec5f36a0d2f392b2882bc072ef63b1f4047d91cef356902",
+      "size": 528516
+    },
+    {
+      "path": "data/Test/G#m/G#m_acoustic_guitar_fender_fa_series_test_3.wav",
+      "sha256": "ca3c32cccac9e8da9f40a73ab179f9bd24dc66156bc76d33d41dcb36c2aca073",
+      "size": 523236
+    },
+    {
+      "path": "data/Test/G#m/G#m_acoustic_guitar_fender_fa_series_test_4.wav",
+      "sha256": "fafe6ae7c8f7d4f02ccf67c6c460a199eba4fddfcb9c881b47ce9fc32ae5a78e",
+      "size": 512676
+    },
+    {
+      "path": "data/Test/G#m/G#m_acoustic_guitar_fender_fa_series_test_5.wav",
+      "sha256": "77f6f6baafc95b43e5a44ff3b5c42bfc3ec92cce2e6e443f021cec1990e9fab2",
+      "size": 493316
+    },
+    {
+      "path": "data/Test/G#m/G#m_acoustic_guitar_fender_fa_series_test_6.wav",
+      "sha256": "829a487c9f4f71443c92807f96bfc242dde7915a10318fd727780e504723fe73",
+      "size": 510916
+    },
+    {
+      "path": "data/Test/G/G_acoustic_guitar_fender_ fa_series_test_1.wav",
+      "sha256": "f7cd72529f8b43013fa61c3b02022b2701bc93624b42145638f01fe921b00441",
+      "size": 493316
+    },
+    {
+      "path": "data/Test/G/G_acoustic_guitar_fender_ fa_series_test_2.wav",
+      "sha256": "df51fe29694738767140125af17e86ea5a5007a4c07b7724dcd5823877cb173c",
+      "size": 510916
+    },
+    {
+      "path": "data/Test/G/G_acoustic_guitar_fender_ fa_series_test_3.wav",
+      "sha256": "72389901548701b9cf378ac26c2fa54967abb06414846f91d4161576011d2a70",
+      "size": 516196
+    },
+    {
+      "path": "data/Test/G/G_acoustic_guitar_fender_ fa_series_test_4.wav",
+      "sha256": "c734c3452c2700a5a135e4b9480e69cfa2dfbfcf02b3ed3b6dc9b83f3bbca6f5",
+      "size": 523236
+    },
+    {
+      "path": "data/Test/G/G_acoustic_guitar_fender_ fa_series_test_5.wav",
+      "sha256": "b7c92ab9db849df7c6be83df77bcbd82831a3f1337d7cabd12a3264a2248fe16",
+      "size": 526756
+    },
+    {
+      "path": "data/Test/G/G_acoustic_guitar_fender_ fa_series_test_6.wav",
+      "sha256": "343e32fc026448d82026055610350ce3575e24e7a38ed7792e43ead39e46a5a6",
+      "size": 523236
+    },
+    {
+      "path": "data/Test/Gm/Gm_acoustic_guitar_fender_fa_series_test_1.wav",
+      "sha256": "80c6017ff29c681292e3155df854f8481d4a059ce3cb920b5aecf6c9ea43f28a",
+      "size": 500356
+    },
+    {
+      "path": "data/Test/Gm/Gm_acoustic_guitar_fender_fa_series_test_2.wav",
+      "sha256": "f2abddb43b31ad2e645a6458964211b0d8494756c1edcc111a85d3ea89589d19",
+      "size": 530276
+    },
+    {
+      "path": "data/Test/Gm/Gm_acoustic_guitar_fender_fa_series_test_3.wav",
+      "sha256": "1511ebf2ad58097c0c690266390285336350e5321c551c739ff15bc04bc67995",
+      "size": 533796
+    },
+    {
+      "path": "data/Test/Gm/Gm_acoustic_guitar_fender_fa_series_test_4.wav",
+      "sha256": "8830e427504d76322d586e39abf83c45a50a8d2109c0f7bada58e548abc5d4aa",
+      "size": 482756
+    },
+    {
+      "path": "data/Test/Gm/Gm_acoustic_guitar_fender_fa_series_test_5.wav",
+      "sha256": "88bb8b3bd5b40a924352251434d3ed78ce358800bde405832c8904122e98c335",
+      "size": 502116
+    },
+    {
+      "path": "data/Test/Gm/Gm_acoustic_guitar_fender_fa_series_test_6.wav",
+      "sha256": "4661977735cf2a6ab8d26f6ef14c85bbe1b983a8045a4e141358af22534d6e94",
+      "size": 535556
+    }
+  ],
+  "license": "CC BY 4.0",
+  "limitations": "single reported player and single Fender FA-15 3/4 acoustic guitar",
+  "repository": "severyn-k/isolated-guitar-chords",
+  "revision": "873968c2499d528e57e9909001d4329917f3d677",
+  "selection": "Test major/minor WAV only; Train and Noise were not downloaded",
+  "source_url": "https://huggingface.co/datasets/severyn-k/isolated-guitar-chords/tree/873968c2499d528e57e9909001d4329917f3d677"
+}

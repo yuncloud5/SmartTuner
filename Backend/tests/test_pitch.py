@@ -119,3 +119,36 @@ class TestPitchDetector:
         """fmin >= fmax 应抛出 ValueError。"""
         with pytest.raises(ValueError):
             PitchDetector(fmin=1000, fmax=50)
+
+    def test_explicit_frame_length_is_exposed(self) -> None:
+        """调用方应能固定 YIN 帧长，避免依赖 librosa 的 2048 默认值。"""
+        detector = PitchDetector(
+            sample_rate=48000,
+            fmin=27.5,
+            fmax=4400.0,
+            frame_length=12288,
+            center=False,
+        )
+
+        assert detector.frame_length == 12288
+        assert detector.center is False
+
+    @pytest.mark.parametrize("frame_length", [0, -1, 2047.5])
+    def test_invalid_frame_length(self, frame_length: object) -> None:
+        """帧长必须是正整数，避免在算法内部静默截断。"""
+        with pytest.raises((TypeError, ValueError), match="frame_length"):
+            PitchDetector(frame_length=frame_length)  # type: ignore[arg-type]
+
+    def test_audio_shorter_than_explicit_frame_returns_no_pitch(self) -> None:
+        """不足一个完整分析帧的片段不能靠边缘补零伪造低音结果。"""
+        detector = PitchDetector(
+            sample_rate=48000,
+            fmin=27.5,
+            fmax=4400.0,
+            frame_length=12288,
+            center=False,
+        )
+        t = np.arange(4096, dtype=np.float64) / 48000
+        audio = np.sin(2 * np.pi * 27.5 * t).astype(np.float32)
+
+        assert detector.detect(audio) == 0.0

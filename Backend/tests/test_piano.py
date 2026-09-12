@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import warnings
+
 import numpy as np
 import pytest
 
@@ -11,9 +13,36 @@ from app.realtime.note_stabilizer import NoteStabilizer
 from app.realtime.stabilizer import SignalState
 
 
-def _sine(frequency: float, sample_rate: int = 16000) -> np.ndarray:
-    t = np.arange(8192, dtype=np.float64) / sample_rate
+def _sine(
+    frequency: float,
+    sample_rate: int = 16000,
+    sample_count: int = 8192,
+) -> np.ndarray:
+    t = np.arange(sample_count, dtype=np.float64) / sample_rate
     return (0.8 * np.sin(2 * np.pi * frequency * t)).astype(np.float32)
+
+
+def _short_tone(frequency: float, sample_rate: int = 16000) -> np.ndarray:
+    """Place a 120 ms decaying note inside one 4096-sample analysis window."""
+    total_samples = 4096
+    active_samples = round(0.12 * sample_rate)
+    t = np.arange(active_samples, dtype=np.float64) / sample_rate
+    envelope = np.exp(-3.0 * np.arange(active_samples) / active_samples)
+    signal = 0.8 * envelope * np.sin(2 * np.pi * frequency * t)
+    audio = np.zeros(total_samples, dtype=np.float32)
+    audio[:active_samples] = signal.astype(np.float32)
+    return audio
+
+
+def _harmonic_tone(frequency: float, sample_rate: int = 16000) -> np.ndarray:
+    """Approximate a single piano note with strong second/third harmonics."""
+    t = np.arange(8192, dtype=np.float64) / sample_rate
+    signal = (
+        0.55 * np.sin(2 * np.pi * frequency * t)
+        + 0.30 * np.sin(2 * np.pi * 2 * frequency * t)
+        + 0.15 * np.sin(2 * np.pi * 3 * frequency * t)
+    )
+    return (0.8 * signal / np.max(np.abs(signal))).astype(np.float32)
 
 
 @pytest.mark.parametrize("midi", [21, 69, 108])
@@ -27,6 +56,85 @@ def test_recognizer_supports_piano_range_boundaries(midi: int) -> None:
 
 def test_recognizer_rejects_silence() -> None:
     assert PianoRecognizer().process(np.zeros(4096, dtype=np.float32)) is None
+
+
+@pytest.mark.parametrize(
+    ("sample_rate", "expected_window"),
+    [(16000, 4096), (44100, 11264), (48000, 12288), (96000, 24576)],
+)
+def test_recognizer_uses_seven_cycle_window(
+    sample_rate: int,
+    expected_window: int,
+) -> None:
+    """常见采样率应映射到约七个 A0 周期并对齐 1024 点。"""
+    recognizer = PianoRecognizer(sample_rate=sample_rate)
+
+    assert recognizer.analysis_window_size == expected_window
+
+
+def test_recognizer_rejects_sample_rate_that_cannot_represent_c8() -> None:
+    """宣称 A0-C8 的识别器必须让 Nyquist 安全上限实际覆盖 C8。"""
+    with pytest.raises(ValueError, match="A0-C8"):
+        PianoRecognizer(sample_rate=8000)
+
+
+def test_recognizer_detects_a0_within_ten_cents_at_48khz() -> None:
+    """真实浏览器常见的 48 kHz 不得再把 A0 稳定误判成 A#0。"""
+    recognizer = PianoRecognizer(sample_rate=48000)
+    audio = _sine(
+        midi_to_frequency(21),
+        sample_rate=48000,
+        sample_count=recognizer.analysis_window_size,
+    )
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        result = recognizer.process(audio)
+
+    assert result is not None
+    assert result.note_name == "A0"
+    assert result.midi_note == 21
+    assert abs(result.cents_error) <= 10.0
+    assert not any("less than two periods" in str(item.message) for item in caught)
+
+
+@pytest.mark.parametrize("sample_rate", [16000, 44100, 48000, 96000])
+@pytest.mark.parametrize("midi", [21, 69, 108])
+def test_recognizer_common_sample_rates_keep_piano_boundaries_accurate(
+    sample_rate: int,
+    midi: int,
+) -> None:
+    """采样率感知窗口不能以修复 A0 为代价破坏 A4 或 C8。"""
+    recognizer = PianoRecognizer(sample_rate=sample_rate)
+    audio = _sine(
+        midi_to_frequency(midi),
+        sample_rate=sample_rate,
+        sample_count=recognizer.analysis_window_size,
+    )
+
+    result = recognizer.process(audio)
+
+    assert result is not None
+    assert result.midi_note == midi
+    assert abs(result.cents_error) <= 10.0
+
+
+def test_recognizer_detects_a_short_decaying_note() -> None:
+    midi = 69
+
+    result = PianoRecognizer().process(_short_tone(midi_to_frequency(midi)))
+
+    assert result is not None
+    assert result.midi_note == midi
+
+
+def test_recognizer_uses_the_fundamental_of_a_harmonic_rich_note() -> None:
+    midi = 57
+
+    result = PianoRecognizer().process(_harmonic_tone(midi_to_frequency(midi)))
+
+    assert result is not None
+    assert result.midi_note == midi
 
 
 def _note(midi: int, cents: float) -> NoteInfo:

@@ -1,17 +1,25 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import Tuner from '@/views/Tuner.vue'
-import Piano from '@/views/Piano.vue'
 
 const routes = [
   {
     path: '/',
     name: 'Tuner',
-    component: Tuner
+    component: () => import('@/views/Tuner.vue')
   },
   {
     path: '/piano',
     name: 'Piano',
-    component: Piano
+    component: () => import('@/views/Piano.vue')
+  },
+  {
+    path: '/chord',
+    name: 'Chord',
+    component: () => import('@/views/Chord.vue')
+  },
+  {
+    path: '/practice',
+    name: 'Practice',
+    component: () => import('@/views/Practice.vue')
   }
 ]
 

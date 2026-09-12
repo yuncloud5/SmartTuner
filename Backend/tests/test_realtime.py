@@ -381,10 +381,29 @@ class TestRealTimeTunerInit:
         tuner = RealTimeTuner(sample_rate=44100)
         assert tuner.sample_rate == 44100
 
+    @pytest.mark.parametrize(
+        ("sample_rate", "expected_window"),
+        [(16000, 4096), (44100, 4096), (48000, 4096), (96000, 8192)],
+    )
+    def test_analysis_window_tracks_four_lowest_frequency_cycles(
+        self,
+        sample_rate: int,
+        expected_window: int,
+    ) -> None:
+        """通用调音路径应随采样率扩大 YIN 窗口并保持 1024 点对齐。"""
+        tuner = RealTimeTuner(sample_rate=sample_rate)
+
+        assert tuner.analysis_window_size == expected_window
+
     def test_invalid_sample_rate(self) -> None:
         """sample_rate <= 0 应抛出 ValueError。"""
         with pytest.raises(ValueError, match="sample_rate"):
             RealTimeTuner(sample_rate=0)
+
+    def test_invalid_fmin(self) -> None:
+        """窗口计算前应明确拒绝非正检测下限，而不是触发除零。"""
+        with pytest.raises(ValueError, match="fmin"):
+            RealTimeTuner(fmin=0)
 
     def test_custom_tuning_engine(self) -> None:
         """自定义调音引擎。"""

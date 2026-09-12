@@ -1,0 +1,8 @@
+# Full automated-test and report-generation environment.
+-r requirements-runtime.txt
+-r requirements-optional-audio.txt
+
+pytest==9.1.1
+httpx2==2.10.0
+matplotlib==3.11.1
+psutil==7.2.2

@@ -1,0 +1,41 @@
+# SmartTuner Stage 4 public-audio evaluation environment
+# Python: CPython 3.12.3 (64-bit, Windows)
+#
+# This is the exact installed dependency closure used to create the committed
+# CQT/YIN metrics and plots.  Keep it separate from the broader application
+# environment (FastAPI, TensorFlow, CUDA, etc.) so a clean evaluator venv does
+# not need unrelated runtime stacks.
+audioread==3.1.0
+certifi==2024.12.14
+cffi==1.17.1
+charset-normalizer==3.3.2
+contourpy==1.2.0
+cycler==0.11.0
+decorator==5.1.1
+fonttools==4.51.0
+idna==3.7
+joblib==1.4.2
+kiwisolver==1.4.4
+lazy_loader==0.4
+librosa==0.11.0
+llvmlite==0.43.0
+matplotlib==3.9.2
+msgpack==1.0.3
+numba==0.60.0
+numpy==1.26.4
+packaging==24.1
+pillow==10.4.0
+platformdirs==3.10.0
+pooch==1.9.0
+pycparser==2.21
+pyparsing==3.1.2
+python-dateutil==2.9.0.post0
+requests==2.32.3
+scikit-learn==1.5.1
+scipy==1.13.1
+six==1.16.0
+soundfile==0.14.0
+soxr==1.1.0
+threadpoolctl==3.5.0
+typing_extensions==4.16.0
+urllib3==2.2.3

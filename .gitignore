@@ -16,6 +16,7 @@ __pycache__/
 coverage.xml
 htmlcov/
 .venv/
+.venv-stage4/
 venv/
 env/
 
@@ -53,3 +54,22 @@ credentials/
 *.flac
 *.m4a
 *.ogg
+
+# Generated evaluation fixtures and result artifacts
+/experiments/generated/
+/experiments/results/
+/experiments/reproduced/
+/experiments/datasets/*/annotation/
+/experiments/datasets/*/audio_mono-mic/
+/experiments/datasets/*/source/
+
+# Guitar-TECHS holdout binaries are re-derivable from the recorded checksums
+/experiments/datasets/guitar-techs-14963133-p1-holdout/*.wav
+/experiments/datasets/guitar-techs-14963133-p1-holdout/*.mid
+/experiments/datasets/*/audio/
+/experiments/datasets/*/data/
+/experiments/datasets/*/.cache/
+/experiments/datasets/*/*.zip
+/experiments/datasets/*/*.part
+/Backend/generated/
+/Backend/results/

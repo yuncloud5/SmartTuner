@@ -1,0 +1,96 @@
+{
+  "audio_sets": {
+    "development": {
+      "file_count": 60,
+      "sha256": "c2f2dfb1e90537c9ba04c6fd84b8e83baad96ea11987bc7f1527ab2a20b137f7"
+    },
+    "test": {
+      "file_count": 115,
+      "sha256": "ad645f7d7032270f81ff6e2d7b5a69e04748c627214d5b6827fac98fcdddd8c2"
+    }
+  },
+  "clip_seconds": 0.768,
+  "dataset": "GuitarSet",
+  "label_counts": {
+    "development": {
+      "A#_major": 33,
+      "A#_minor": 13,
+      "A_major": 32,
+      "A_minor": 10,
+      "B_major": 30,
+      "B_minor": 12,
+      "C#_major": 35,
+      "C#_minor": 16,
+      "C_major": 32,
+      "C_minor": 7,
+      "D#_major": 34,
+      "D#_minor": 4,
+      "D_major": 28,
+      "D_minor": 11,
+      "E_major": 33,
+      "E_minor": 18,
+      "F#_major": 31,
+      "F#_minor": 7,
+      "F_major": 44,
+      "F_minor": 12,
+      "G#_major": 35,
+      "G#_minor": 12,
+      "G_major": 34,
+      "G_minor": 20
+    },
+    "test": {
+      "A#_major": 53,
+      "A#_minor": 25,
+      "A_major": 50,
+      "A_minor": 23,
+      "B_major": 53,
+      "B_minor": 21,
+      "C#_major": 55,
+      "C#_minor": 26,
+      "C_major": 68,
+      "C_minor": 13,
+      "D#_major": 58,
+      "D#_minor": 14,
+      "D_major": 54,
+      "D_minor": 19,
+      "E_major": 54,
+      "E_minor": 33,
+      "F#_major": 52,
+      "F#_minor": 12,
+      "F_major": 84,
+      "F_minor": 16,
+      "G#_major": 58,
+      "G#_minor": 25,
+      "G_major": 80,
+      "G_minor": 27
+    }
+  },
+  "license": "CC BY 4.0",
+  "performed_label_reduction": "major/minor 6/7/9/11/13 extensions and inversions reduce to the 24-class family; suspended, power, augmented, omitted-third, unsupported, and family-mismatched events are excluded",
+  "sample_counts": {
+    "development": 543,
+    "test": 973
+  },
+  "selection": "comping recordings whose performed annotation retains the same major/minor root-third family as the score target",
+  "selection_counts": {
+    "excluded_non_target_intended_chord": 360,
+    "excluded_performed_family_mismatch": 26,
+    "excluded_performed_without_supported_third": 258,
+    "selected": 1516
+  },
+  "source_url": "https://doi.org/10.5281/zenodo.3371780",
+  "split_policy": {
+    "development": [
+      "00",
+      "01"
+    ],
+    "isolation_unit": "performer",
+    "test": [
+      "02",
+      "03",
+      "04",
+      "05"
+    ]
+  },
+  "version": "1.1.0"
+}
