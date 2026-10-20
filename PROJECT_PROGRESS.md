@@ -1,5 +1,23 @@
 # SmartTuner 项目进度、实施记录与路线图
 
+## 最新固化快照（2026-10-20）
+
+2026-09-12 与 2026-09-16 两轮集成改进此前只存在于工作树，现已固化为提交
+`da1de86`（`codex/integration-stage6`，位于合并提交 `fd2ee32` 之上，33 个文件、
++1194/−169 行）。内容包括共享 little-endian PCM 编解码、三类 WebSocket 协议收敛、
+AudioWorklet 采集迁移和门禁脚本回退逻辑；详细验证证据见该提交信息与两份实施记录。
+
+本轮新鲜验证（Python 3.11.15、Node 22.22.2）：后端 `627 passed, 2 warnings`；前端
+18 个测试文件、146 项通过；生产构建与 12 项资源预算通过；Stage 6 生命周期门禁
+7 项通过（pwsh 与 powershell 两种 shell）。为在本机复现该基线，做了两处纯本地
+环境准备（均不影响提交内容）：在工作树创建 `.venv` junction 指向 phase0 的
+Python 3.11 虚拟环境（门禁脚本优先使用项目 `.venv`，否则回退的系统 Python 缺少
+后端依赖）；运行门禁测试时清除小写 `http_proxy`/`https_proxy`（与大写变量构成
+大小写重复键，会导致 PowerShell 5.1 的 `Start-Process` 环境块报错）。
+
+`main` 仍未被修改；集成分支合回主干与推送远端属于 P0-2，需单独确认后执行。
+真实麦克风、Chrome/Edge、真实乐器、UI paint 和连续实机运行仍为 `PENDING`。
+
 ## 最新续推进快照（2026-09-16）
 
 本轮继续在 `codex/integration-stage6`（`fd2ee32` 之后的未提交集成工作树）中进行，
