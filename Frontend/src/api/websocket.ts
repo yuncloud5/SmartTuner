@@ -1,4 +1,5 @@
-import { WebSocketResponse } from '@/types/tuner'
+import { isWebSocketResponse, WebSocketResponse } from '@/types/tuner'
+import { encodeFloat32LittleEndian } from '@/audio/pcm'
 
 export class TunerWebSocket {
   private ws: WebSocket | null = null
@@ -11,7 +12,7 @@ export class TunerWebSocket {
   private connectPromise: Promise<void> | null = null
   private rejectPendingConnect: ((reason?: unknown) => void) | null = null
   private onMessageCallback: ((data: WebSocketResponse) => void) | null = null
-  private onErrorCallback: ((error: Event) => void) | null = null
+  private onErrorCallback: ((error: Error | Event) => void) | null = null
   private onOpenCallback: (() => void) | null = null
   private onCloseCallback: (() => void) | null = null
 
@@ -61,12 +62,18 @@ export class TunerWebSocket {
       socket.onmessage = (event) => {
         if (this.ws !== socket) return
         try {
-          const data = JSON.parse(event.data)
+          const data: unknown = JSON.parse(event.data)
+          if (!isWebSocketResponse(data)) {
+            throw new Error('调音服务响应格式无效')
+          }
           if (this.onMessageCallback) {
             this.onMessageCallback(data)
           }
         } catch (error) {
           console.error('Failed to parse WebSocket message:', error)
+          this.onErrorCallback?.(
+            error instanceof Error ? error : new Error('调音服务响应格式无效')
+          )
         }
       }
 
@@ -131,15 +138,7 @@ export class TunerWebSocket {
       return
     }
 
-    // 转换为二进制数据（float32 little-endian）
-    const buffer = new ArrayBuffer(audioData.length * 4)
-    const view = new DataView(buffer)
-    
-    for (let i = 0; i < audioData.length; i++) {
-      view.setFloat32(i * 4, audioData[i], true) // little-endian
-    }
-    
-    this.ws.send(buffer)
+    this.ws.send(encodeFloat32LittleEndian(audioData))
   }
 
   /**
@@ -178,7 +177,7 @@ export class TunerWebSocket {
   /**
    * 设置错误回调
    */
-  onError(callback: (error: Event) => void): void {
+  onError(callback: (error: Error | Event) => void): void {
     this.onErrorCallback = callback
   }
 

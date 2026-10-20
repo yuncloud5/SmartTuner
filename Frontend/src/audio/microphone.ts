@@ -1,5 +1,10 @@
 export type AudioFrameHandler = (audio: Float32Array) => void
 
+const microphoneProcessorUrl = new URL(
+  `${import.meta.env.BASE_URL}audio/microphone-processor.js`,
+  window.location.origin,
+)
+
 /**
  * 浏览器麦克风采集器。
  *
@@ -9,7 +14,7 @@ export class MicrophoneCapture {
   private stream: MediaStream | null = null
   private context: AudioContext | null = null
   private source: MediaStreamAudioSourceNode | null = null
-  private processor: ScriptProcessorNode | null = null
+  private processor: AudioWorkletNode | null = null
   private silentGain: GainNode | null = null
 
   get sampleRate(): number | null {
@@ -41,18 +46,39 @@ export class MicrophoneCapture {
       this.context = new AudioContext()
       await this.context.resume()
 
+      if (!this.context.audioWorklet || typeof AudioWorkletNode === 'undefined') {
+        throw new Error('当前浏览器不支持 AudioWorklet 麦克风采集')
+      }
+
+      await this.context.audioWorklet.addModule(microphoneProcessorUrl.href)
       this.source = this.context.createMediaStreamSource(this.stream)
-      this.processor = this.context.createScriptProcessor(bufferSize, 1, 1)
+      this.processor = new AudioWorkletNode(this.context, 'smarttuner-microphone-processor', {
+        channelCount: 1,
+        channelCountMode: 'explicit',
+        channelInterpretation: 'speakers',
+        numberOfInputs: 1,
+        numberOfOutputs: 1,
+        outputChannelCount: [1],
+        processorOptions: { bufferSize },
+      })
       this.silentGain = this.context.createGain()
       this.silentGain.gain.value = 0
 
-      this.processor.onaudioprocess = (event) => {
-        const input = event.inputBuffer.getChannelData(0)
-        onFrame(new Float32Array(input))
+      this.processor.port.onmessage = (event) => {
+        const data = event.data
+        const frame = data instanceof Float32Array
+          ? data
+          : data instanceof ArrayBuffer
+            ? new Float32Array(data)
+            : null
+        if (!frame || frame.length === 0) {
+          return
+        }
+        onFrame(new Float32Array(frame))
       }
 
-      // ScriptProcessorNode 需连接到输出端才能在部分浏览器中持续触发回调；
-      // 经零增益节点连接，避免将麦克风声音回放到扬声器。
+      // AudioWorkletNode 仍需连接到输出端才能持续处理；经零增益节点连接，
+      // 避免将麦克风声音回放到扬声器。
       this.source.connect(this.processor)
       this.processor.connect(this.silentGain)
       this.silentGain.connect(this.context.destination)
@@ -66,7 +92,7 @@ export class MicrophoneCapture {
 
   async stop(): Promise<void> {
     if (this.processor) {
-      this.processor.onaudioprocess = null
+      this.processor.port.onmessage = null
       this.processor.disconnect()
       this.processor = null
     }

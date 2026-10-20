@@ -13,6 +13,7 @@ from app.api.chord import chord_stabilization_payload
 from app.chord.recognizer import ChordRecognizer
 from app.realtime.buffer import AudioBuffer
 from app.realtime.chord_stabilizer import ChordStabilizer
+from app.audio.pcm import decode_float32_frame
 
 
 ANALYSIS_HOP_SIZE = 1024
@@ -47,14 +48,10 @@ async def websocket_chord(websocket: WebSocket, sample_rate: int = 16000) -> Non
                     {"error": "音频数据必须使用二进制 float32 PCM"}
                 )
                 continue
-            if not data or len(data) % 4:
-                await websocket.send_json({"error": "音频数据必须是 float32 PCM"})
-                continue
-            audio = np.frombuffer(data, dtype="<f4").copy()
-            if not np.all(np.isfinite(audio)):
-                await websocket.send_json(
-                    {"error": "音频样本必须全部为有限数值"}
-                )
+            try:
+                audio = decode_float32_frame(data)
+            except ValueError as exc:
+                await websocket.send_json({"error": str(exc)})
                 continue
 
             # Split arbitrary message sizes at hop boundaries. This preserves

@@ -1,6 +1,54 @@
 # SmartTuner 项目进度、实施记录与路线图
 
-> 快照日期：2026-08-30（Asia/Shanghai）  
+## 最新续推进快照（2026-09-16）
+
+本轮继续在 `codex/integration-stage6`（`fd2ee32` 之后的未提交集成工作树）中进行，
+`main` 未被直接修改。新增共享 `Frontend/src/audio/pcm.ts`，三类 WebSocket 客户端现在
+都通过 `encodeFloat32LittleEndian()` 显式编码 little-endian PCM，并精确保留传入
+`Float32Array` 子视图；详细编写过程见
+[2026-09-16 续推进记录](docs/IMPLEMENTATION_LOG_2026-09-16.md)。
+
+本轮新鲜验证：后端 `627 passed, 6 warnings`；前端 18 个测试文件、146 项通过；前端
+覆盖率 Statements `87.66%`、Branches `82.42%`、Functions `88.44%`、Lines `89.31%`；
+类型检查、生产构建和 12 个资源预算通过；生命周期-only 合成门禁 `11/11` 轮、0 错误。
+`npm audit` 仍报告 3 个 moderate 且无自动修复。真实麦克风、Chrome/Edge、真实乐器、
+UI paint 和连续实机运行仍为 `PENDING`。
+
+## 最新集成快照（2026-09-12）
+
+本轮工作在独立分支 `codex/integration-stage6` 和工作树
+`D:\SmartTuner\.worktrees\integration-stage6` 中进行，未直接修改 `main`。
+
+### 本轮已推进
+
+- 从 `main @ 1097a9b` 集成 `codex/stage6-system-acceptance @ 40b93ac`。
+- 接入 24 类大/小三和弦识别、和弦实时稳定化、`/chord` 页面。
+- 接入 `/practice` 练习状态机、评分、建议和版本化本地历史。
+- 接入公开数据 manifest、评估器、指标、混淆矩阵和结果发布工具。
+- 修复 `scripts/run_stage6_gate.ps1`：生命周期模式在没有项目 `.venv` 时可以使用系统 Python；正式完整门禁仍要求 Python 3.11 精确开发锁。
+- 收敛三条 WebSocket 的 PCM 解码、有限值校验和 1024-sample hop 拆分；增加吉他/钢琴响应的运行时 schema 守卫。
+- 将浏览器采集从 `ScriptProcessorNode` 迁移到 `AudioWorkletNode`，Worklet 以独立静态资源发布并保留固定 PCM 帧聚合、失败回滚和清理测试。
+- 新增 [本轮集成实施记录](docs/IMPLEMENTATION_LOG_2026-09-12.md)，记录功能、调用链、协议边界和验证证据。
+
+### 本轮新鲜验证
+
+| 范围 | 结果 | 边界 |
+| --- | --- | --- |
+| 后端完整测试 | `627 passed, 6 warnings` | 不证明真实乐器效果 |
+| Stage 6 生命周期测试 | `7 passed` | 验证进程、端口、失败保留和清理 |
+| 前端测试 | 17 个文件、143 项通过 | jsdom/模拟输入 |
+| 前端覆盖率 | Statements 87.35%、Branches 82.59%、Functions 88.03%、Lines 89.07% | 不证明声学准确率 |
+| 前端构建与资源预算 | 通过 | 不证明真实麦克风通过 |
+| npm audit | 3 个 moderate，退出码 1，无可用修复 | 依赖治理待后续处理 |
+
+### 当前明确未覆盖
+
+- 本轮不执行真实吉他、钢琴或真实和弦检验。
+- 真实麦克风权限、房间噪声、AGC、混响、乐器泛音和非谐性仍为 `PENDING`。
+- Chrome/Edge 实机观察、20 次真实启停和真实设备 10 分钟运行仍为 `PENDING`。
+- 合成 PCM、公开录音和自动化页面测试只证明软件链路的对应范围，不能替代声学验收。
+
+> 以下内容是 2026-08-30 的历史进度快照；最新集成状态以本文件顶部的 2026-09-12 记录和 Git 当前提交为准。
 > 作用：把“当前检出代码”“已在阶段分支完成的能力”“自动化证据”“真实设备证据”和“下一步”放到同一张项目地图中，防止以后把它们混为一谈。  
 > 维护原则：新增能力后先记录代码位置和验证命令；只有实际执行过的测试、实验或人工验收才能写为“已验证”。历史指标不可用后验调参覆盖。
 
@@ -130,7 +178,7 @@ REST 接口承担单次分析，WebSocket 承担实时音频流。评测、数�
 
 ### P1：运行质量和协议收敛
 
-- 将已废弃的 `ScriptProcessorNode` 迁移到 `AudioWorklet`，保留兼容性与失败路径测试。
+- AudioWorklet 迁移已在 2026-09-12 完成；仍需补充真实 Chrome/Edge 的权限、CSP、反向代理基路径和生命周期验收。
 - 将吉他、钢琴、和弦 WebSocket 的运行时 schema 守卫、超大分包处理、little-endian 约束和重连语义统一。
 - 对错误 `sample_rate` 提供显式防护或重采样策略；生产环境收紧 CORS 并验证 HTTPS/WSS。
 - 让健康检查覆盖必要依赖/预热状态；明确 REST 与 WebSocket 的 CPU 隔离策略。

@@ -396,7 +396,7 @@ on_binary_frame(samples):
 同一估算为 512 ms，是仍需在仪器化延迟实验中处理的边界；当前真实浏览器连接为
 48 kHz。
 
-吉他与钢琴单音 WebSocket 当前每收到一个数据包最多触发一次分析，不会追赶超大数据包中的多个 hop。和弦 WebSocket 已在消息内部按 1024 样本边界分块，可对每个跨过的 hop 分析；三条实时链的调度策略尚未统一。
+吉他、钢琴和和弦 WebSocket 都在消息内部按 1024 样本边界分块，可对超大数据包中跨过的每个 hop 分析；三条实时链共享分包节奏，具体稳定器状态仍按端点分别维护。
 
 实时路径不做重采样。前端必须把真实采样率放进查询参数，后端用同一采样率解释 PCM。谎报采样率会按比例改变检测频率。
 
@@ -613,8 +613,9 @@ navigator.mediaDevices.getUserMedia
   → 关闭 echoCancellation、noiseSuppression、autoGainControl
   → 创建或恢复 AudioContext
   → 读取真实 sampleRate
-  → 创建 ScriptProcessorNode，buffer size 2048
-  → 每帧复制 Float32Array
+  → 加载 microphone-processor.js
+  → 创建 AudioWorkletNode，Worklet 内聚合 buffer size 2048
+  → 主线程复制 Worklet 发来的 Float32Array
   → 调用页面提供的 onAudioData
 ```
 
@@ -638,7 +639,8 @@ Web Audio 的输入缓冲可能被下一次回调复用。直接把原引用异�
 4. 关闭 `AudioContext`；
 5. 清空字段，让重复 `stop()` 仍然安全。
 
-当前使用的 `ScriptProcessorNode` 已废弃，后续应迁移 AudioWorklet。迁移时不能只替换 API，还要重新验证分帧大小、线程通信、停止竞态和真实设备延迟。
+当前集成实现使用 `AudioWorkletNode`，Worklet 脚本位于 `Frontend/public/audio/microphone-processor.js`。
+不能只把脚本复制到静态目录：还要验证 `BASE_URL` 下的同源加载、CSP、分帧大小、线程通信、停止竞态和真实设备延迟。浏览器不支持 AudioWorklet 或资源加载失败时，`start()` 会回滚已经取得的麦克风、节点和 AudioContext。
 
 ### 5.3 WebSocket 客户端
 
@@ -648,10 +650,12 @@ Web Audio 的输入缓冲可能被下一次回调复用。直接把原引用异�
 - [piano_websocket.ts](../Frontend/src/api/piano_websocket.ts)
 - [chord_websocket.ts](../Frontend/src/api/chord_websocket.ts)
 
+三个客户端共用 [pcm.ts](../Frontend/src/audio/pcm.ts) 的 `encodeFloat32LittleEndian()`，按 `DataView` 显式写入 little-endian，确保传入的 typed-array view 不会把 backing buffer 的额外样本带入网络。
+
 吉他客户端负责：
 
 - 建连和回调注册；
-- 把每个 float 样本显式写成 little-endian；
+  - 复用共享 little-endian 编码器；
 - 解析 JSON；
 - 最多 5 次线性延迟重连；
 - 显式关闭。
@@ -659,13 +663,13 @@ Web Audio 的输入缓冲可能被下一次回调复用。直接把原引用异�
 钢琴与和弦客户端更简单：
 
 - 不自动重连；
-- 精确发送 typed-array view 对应的字节区间；
+  - 复用共享编码器并精确发送 typed-array view 对应的字节区间；
 - JSON 错误交给页面；
 - 重复关闭不重复操作底层 socket。
 
 和弦客户端还会对解析后的未知 JSON 执行运行时结构校验。缺字段、错误类型、非法枚举或`recognized / silence / signal_state`互相矛盾时，不把数据交给 store，而是触发可见错误并清理会话。
 
-两者目前不是完全等价的协议实现。钢琴发送依赖浏览器平台的 typed-array 字节序，主流平台通常是 little-endian，但没有吉他客户端那样明确。
+三者的字节编码和服务端 PCM 解码规则已经统一；响应错误文字、重连策略和稳定器状态仍按页面需求分别建模。
 
 吉他客户端保存待执行的重连计时器。意外断线仍会按线性延迟重试；用户显式 `close()` 时会关闭重连开关、取消计时器并清零次数。计时器回调执行前还会再次检查重连开关，防止`断线已排定重连 → 用户停止 → 计时器触发`序列重新创建 socket。
 
@@ -708,7 +712,7 @@ type Result = StableOrUnstableResult | SilenceResult
 
 判断静音时必须写成 `value.silence === true`。如果写成`没有 silence 字段就算静音`，成功响应会因为 `silence: false` 或字段解析问题被错误清屏。
 
-TypeScript 只能约束编译时。吉他和钢琴客户端当前仍以编译期类型断言解析 JSON；和弦客户端已经用 `isChordWebSocketResponse()` 检查数值范围、整数、枚举、候选结构和跨字段一致性。它是手写守卫而不是完整 JSON Schema，后续统一协议时仍应考虑共享 schema 或 Zod，避免三条客户端长期分叉。
+TypeScript 只能约束编译时。三类客户端现在都在 JSON 进入 store 前执行运行时守卫：分别检查成功、静音、错误分支和关键字段；和弦守卫额外检查候选结构与跨字段一致性。它们是手写守卫而不是完整 JSON Schema，新增字段必须同步类型、守卫和测试，后续仍可考虑共享 schema 或 Zod。
 
 ### 5.5 Pinia 中的双层状态
 
@@ -1467,7 +1471,7 @@ flowchart LR
 
 五条探针固定为：标准调弦输入 D2、Drop D 输入 D2、钢琴 A0、钢琴 A4、C 大三和弦。每轮都重新建立并关闭连接；返回顺序、名称、数量、响应结构或稳定结果任何一项不符，该轮立即失败并保留此前证据。`stable_response_count` 必须等于成功轮次乘 5。响应里的 `sample_count` 是稳定器本次投票使用的结果数，报告将其命名为 `reported_stabilizer_sample_count_*`；它不是 PCM 帧数、算法窗口数或服务器吞吐量。
 
-探针另存连接数、发送的 PCM 帧/样本/字节、协议应产生的分析窗口、实际收到的响应数和 PCM 时长。吉他/钢琴端点每个浏览器分包最多响应一次；和弦端点按 1024-sample hop 处理，一个 2048-sample 分包可能排出两个响应，因此探针会按累计样本计算应有窗口并在下一次发送前全部 drain。未 drain 的窗口、`bytes != samples × 4` 或时序数组长度与响应数不一致都会使该轮失败。
+探针另存连接数、发送的 PCM 帧/样本/字节、协议应产生的分析窗口、实际收到的响应数和 PCM 时长。吉他、钢琴和和弦端点都按 1024-sample hop 拆分任意大小的浏览器分包，一个 2048-sample 分包可能排出两个响应，因此探针会按累计样本计算应有窗口并在下一次发送前全部 drain。未 drain 的窗口、`bytes != samples × 4` 或时序数组长度与响应数不一致都会使该轮失败。
 
 ### 11.2 计时、内存和通过条件
 
@@ -1503,18 +1507,17 @@ flowchart LR
 
 1. 页面支持显式 WebSocket origin，但尚未完成动态同源推导、局域网设备和生产 HTTPS/WSS 验收。
 2. 后端 CORS 是允许所有来源的开发配置。
-3. 浏览器仍使用已废弃的 `ScriptProcessorNode`。
-4. 吉他和钢琴 WebSocket 客户端仍只有编译期类型断言；和弦客户端已有手写运行时 schema 守卫，但三者尚未统一。
-5. 钢琴 WS 二进制发送没有像吉他那样显式指定 little-endian。
-6. 吉他与钢琴的非法字节、兜底错误和稳定器间隔语义不一致。
-7. 吉他与钢琴单音 WS 的超大数据包最多触发一次分析；和弦 WS 已逐 hop 处理，三条链尚未统一。
+3. 浏览器已迁移到 `AudioWorkletNode`；Worklet 静态资源同源加载、CSP、部署基路径、权限回滚和跨浏览器行为仍需实机验收。
+4. 三类 WebSocket 客户端已做运行时响应守卫，服务端共用 PCM 解码器；新增字段仍必须同步类型、守卫和测试。
+5. 三类客户端共用显式 little-endian PCM 编码器，服务端共用 4 字节对齐和有限值校验；错误提示和稳定器状态仍按产品端点分别建模。
+6. 三类实时 WebSocket 的超大数据包均按固定 hop 处理，但浏览器真实采集、网络排队和 UI paint 时间戳尚未纳入指标。
 8. 实时路径不重采样，调用方必须声明真实采样率。
 9. YIN 没有置信度或 voiced probability，异常统一变成无音高。
 10. 吉他和钢琴 REST 仍在异步端点中执行同步 CPU 分析；和弦接口已用工作线程隔离，但三者尚未统一。
 11. `/api/tuning/health` 只证明路由能响应，不证明检测器、依赖或设备健康。
 12. `AudioRecorder` 属于本机辅助，现已惰性导入；显式使用它仍需要 PortAudio 与设备驱动。
 13. Python 3.11 产品/开发锁已通过复装，但本机旧 Anaconda 的可选 PyTorch 仍有 `nvfuser_codegen.dll / WinError 126`；不要把它外推为产品启动失败。
-14. 前端 audit 已归零且 chunk 预算通过；`@vue/test-utils` 仍声明旧 `js-beautify 1.x` 范围，当前通过 `brace-expansion 2.1.4` 安全 override，升级该上游时要复核并移除 override。
+14. 前端 chunk 预算通过，但当前 `npm audit` 报告 3 个 moderate 的 Vitest 相关问题且无自动修复；升级 Vitest 时要重新跑测试、覆盖率、构建和审计。
 15. 现有评估输出目录没有跨进程发布锁。
 17. 仓库已有 public 数据元信息、清单和量化结果，但不跟踪下载音频；没有新的私有真实乐器录音集。
 18. 钢琴基础实机识别由用户决定按通过推进，但完整 27 音、20 次启停、环境、音分和延迟表仍未完成，不能补造量化值。
@@ -1525,7 +1528,7 @@ flowchart LR
 23. Iowa 真实钢琴固定 33 条 accuracy `0.4848`、正确样本 MAE `11.30 cents`，当前单音公开指标失败；后验移动切片不能覆盖首次分数。
 24. 产品 STFT + 稳定器的后端稳态片段首次 stable P95 最低 `656.0 ms`，已经失败；浏览器端到端只会增加额外耗时。
 25. 合成 PCM + 真实 HTTP/WebSocket 的 600 秒单进程持续运行已通过；Chrome/Edge、真实麦克风、真实和弦、真实设备 10 分钟与 UI paint 时间戳仍未执行。用户决定基础钢琴人工验证按通过推进，不会自动补出这些量化证据。
-26. `npm audit` 为 0，但 `@vue/test-utils → js-beautify` 仍带入已弃用的 `glob 10.5.0`；当前没有已知安全告警，仍应在上游升级时移除维护债务。
+26. 当前 `npm audit` 为 3 个 moderate 且无自动修复，问题集中在 Vitest 测试依赖；不能把开发依赖审计结果写成生产运行时零风险。
 
 ## 13. 初学者可以动手回答的十个问题
 

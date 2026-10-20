@@ -72,7 +72,7 @@ Keywords: pitch detection; YIN; chroma; chord recognition; WebSocket; temporal s
 
 ### 3.1 架构
 
-SmartTuner 采用前后端分离架构。Vue 3 页面通过浏览器媒体接口取得输入流，AudioContext 产生真实采样率，ScriptProcessorNode 输出单声道 Float32 数据；客户端复制缓冲区并通过三个独立 WebSocket 客户端传输。FastAPI 为每个连接建立独立缓冲区、识别器和稳定器，CPU 分析放入工作线程，结果以 JSON 返回并由 Pinia 管理。REST 接口用于单次独立窗口诊断，WebSocket 用于带时间状态的实时交互。
+SmartTuner 采用前后端分离架构。Vue 3 页面通过浏览器媒体接口取得输入流，AudioContext 产生真实采样率，AudioWorkletProcessor 聚合单声道 Float32 数据；客户端复制缓冲区，使用共享 little-endian 编码器并通过三个独立 WebSocket 客户端传输。FastAPI 为每个连接建立独立缓冲区、识别器和稳定器，CPU 分析放入工作线程，结果以 JSON 返回并由 Pinia 管理。REST 接口用于单次独立窗口诊断，WebSocket 用于带时间状态的实时交互。
 
 ```mermaid
 flowchart LR
@@ -195,7 +195,7 @@ Isolated 片段加确定性白噪声时，从 clean 到 10 dB 的 Macro-F1 均�
 
 ### 9.1 局限性
 
-第一，YIN 缺少 voiced probability 和显式多候选建模，对弱音、短音、次谐波与多音输入不够鲁棒。第二，和弦模板对调弦偏移、转位、残响、音色和跨演奏者域差异适应不足，confidence 也不是校准概率。第三，5 窗 3 票稳定化降低抖动但增加等待时间。第四，前端仍使用已废弃的 ScriptProcessorNode；吉他、钢琴和和弦三条协议的运行时校验与分包语义尚未完全统一。第五，真实 Chrome/Edge、20 次启停、真实设备 10 分钟、真实吉他/钢琴/和弦和 UI paint 时间戳仍需最终集中人工验收。
+第一，YIN 缺少 voiced probability 和显式多候选建模，对弱音、短音、次谐波与多音输入不够鲁棒。第二，和弦模板对调弦偏移、转位、残响、音色和跨演奏者域差异适应不足，confidence 也不是校准概率。第三，5 窗 3 票稳定化降低抖动但增加等待时间。第四，AudioWorklet 已在集成分支实现，但同源静态资源、CSP、权限回滚和跨浏览器行为仍未完成实机验收；运行时 schema、共享 PCM 解码和固定 hop 语义已补齐，仍需用浏览器采集到 UI paint 的统一时间戳复测。第五，真实 Chrome/Edge、20 次启停、真实设备 10 分钟、真实吉他/钢琴/和弦和 UI paint 时间戳仍需最终集中人工验收。
 
 ### 9.2 结论
 
@@ -203,7 +203,7 @@ SmartTuner 已形成从浏览器采集到反馈、练习、评测和系统门禁
 
 ### 9.3 后续工作
 
-后续优先级应为：建立未查看的多钢琴、多设备单音集并改进切片/voicing；在新的演奏者 holdout 上比较偏调补偿、归一化和传统分类器；将稳定判断从固定票数改为置信时序模型；迁移 AudioWorklet 并记录浏览器采集、网络、算法和 UI paint 的统一时间戳；最后再考虑扩展七和弦或轻量神经网络。
+后续优先级应为：建立未查看的多钢琴、多设备单音集并改进切片/voicing；在新的演奏者 holdout 上比较偏调补偿、归一化和传统分类器；将稳定判断从固定票数改为置信时序模型；完成 AudioWorklet 的 Chrome/Edge 部署验收并记录浏览器采集、网络、算法和 UI paint 的统一时间戳；最后再考虑扩展七和弦或轻量神经网络。
 
 ## 参考资料与证据入口
 

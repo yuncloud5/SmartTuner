@@ -36,6 +36,11 @@ class FakeWebSocket {
     return event
   }
 
+  disconnect(): void {
+    this.readyState = FakeWebSocket.CLOSED
+    this.onclose?.(new CloseEvent('close'))
+  }
+
   receive(data: string): void {
     this.onmessage?.(new MessageEvent('message', { data }))
   }
@@ -98,6 +103,49 @@ describe('PianoWebSocket', () => {
     expect((onMessageError.mock.calls[0][0] as Error).message).toContain('响应格式')
   })
 
+  it('rejects JSON that is missing required note fields', async () => {
+    const client = new PianoWebSocket('ws://example.test/piano')
+    const onMessage = vi.fn()
+    const onError = vi.fn()
+    client.onMessage(onMessage)
+    client.onError(onError)
+    const connected = client.connect()
+    const socket = FakeWebSocket.instances[0]
+    socket.open()
+    await connected
+
+    socket.receive(JSON.stringify({ silence: false, signal_state: 'stable' }))
+
+    expect(onMessage).not.toHaveBeenCalled()
+    expect(onError).toHaveBeenCalledWith(expect.any(Error))
+  })
+
+  it('ignores late messages and errors from a replaced socket', async () => {
+    const client = new PianoWebSocket('ws://example.test/piano')
+    const onMessage = vi.fn()
+    const onError = vi.fn()
+    client.onMessage(onMessage)
+    client.onError(onError)
+
+    const firstConnection = client.connect()
+    const firstSocket = FakeWebSocket.instances[0]
+    firstSocket.open()
+    await firstConnection
+    client.close()
+
+    const secondConnection = client.connect()
+    const secondSocket = FakeWebSocket.instances[1]
+    secondSocket.open()
+    await secondConnection
+
+    firstSocket.receive(JSON.stringify({ silence: true, signal_state: 'silence', clear_display: false }))
+    firstSocket.fail()
+
+    expect(onMessage).not.toHaveBeenCalled()
+    expect(onError).not.toHaveBeenCalled()
+    client.close()
+  })
+
   it('sends only the exact bytes represented by a Float32Array view', async () => {
     const client = new PianoWebSocket('ws://example.test/piano')
     const connected = client.connect()
@@ -110,7 +158,9 @@ describe('PianoWebSocket', () => {
 
     const sent = socket.send.mock.calls[0][0] as ArrayBuffer
     expect(sent.byteLength).toBe(2 * Float32Array.BYTES_PER_ELEMENT)
-    expect(Array.from(new Float32Array(sent))).toEqual([1.25, -2.5])
+    const view = new DataView(sent)
+    expect(view.getFloat32(0, true)).toBe(1.25)
+    expect(view.getFloat32(4, true)).toBe(-2.5)
   })
 
   it('closes the underlying connection only once', async () => {

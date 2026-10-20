@@ -1,6 +1,6 @@
 # SmartTuner 项目说明书
 
-> 文档版本：2026-09-08  
+> 文档版本：2026-09-16
 > 适用对象：项目使用者、开发者、指导教师与答辩评审者。  
 > 阅读提示：本文把“当前主干已具备的能力”和“阶段分支已实现但尚未合并的能力”明确分开，不以代码存在、自动化通过或真实设备验收中的任一项替代另外两项。
 
@@ -9,6 +9,18 @@
 SmartTuner 是一个基于浏览器麦克风和时序音频分析的智能乐器学习辅助系统。它面向吉他与钢琴学习者，围绕“听到声音—识别音乐信息—给出可操作反馈—记录练习过程”建立闭环。
 
 项目的基础能力是实时吉他调音和钢琴单音识别；完整阶段功能线还包含 24 类基础和弦识别、和弦练习、公开样本评测与交付材料。系统采用 Vue 3 前端、FastAPI 后端和 WebSocket 实时通信，核心算法以可解释的数字信号处理方法为主，而不是直接依赖黑盒深度学习模型。
+
+### 1.0 2026-09-16 续推进快照
+
+当前继续工作位于 `codex/integration-stage6`（`fd2ee32` 之后的未提交集成工作树），
+`main` 未被直接修改。阶段分支能力已经进入集成工作树，但在审查、正式 Python 3.11
+门禁和真实设备验收完成前，不把它写成 `main` 的已交付能力。本轮新增共享
+`encodeFloat32LittleEndian()`，统一三类 WebSocket 客户端的 PCM 字节编码；后端共享
+解码器继续负责 4 字节对齐和有限值校验。
+
+本轮软件证据为后端 `627 passed`、前端 `18` 个文件 `146 passed`、生产构建和 12 个
+资源预算通过；`npm audit` 仍有 3 个 moderate 且无自动修复。Chrome/Edge、真实麦克风、
+真实乐器、UI paint 和连续实机运行仍是 `PENDING`。
 
 ### 1.1 实际意义
 
@@ -86,7 +98,10 @@ flowchart LR
 
 前端采用 Vue 3、TypeScript、Pinia、Vue Router、Vite 和 Element Plus。
 
-- **音频采集**：MicrophoneCapture 调用 getUserMedia 请求麦克风权限，创建 AudioContext，读取第一个声道，并将音频复制为 Float32Array。
+- **音频采集**：MicrophoneCapture 调用 getUserMedia 请求麦克风权限，创建 AudioContext，
+  用 AudioWorkletProcessor 聚合固定帧，读取第一个声道，并将音频复制为 Float32Array。
+- **PCM 编码**：三个 WebSocket 客户端共用 `encodeFloat32LittleEndian()`，按 DataView
+  显式写入 little-endian；编码精确使用传入的 Float32Array view，不发送 backing buffer 的额外范围。
 - **真实采样率**：不是把浏览器输入强制假定为 16 kHz，而是将 AudioContext 的实际 sampleRate 写入 WebSocket 查询参数。这样后端可以按真实时间尺度解释样本。
 - **资源生命周期**：启动失败、用户停止、路由卸载、连接异常都需要停止 MediaStream 音轨、断开节点、关闭 AudioContext 和 WebSocket。
 - **状态隔离**：前端只接受属于当前会话的回调，避免上一次连接迟到的消息覆盖新会话界面。
@@ -213,7 +228,7 @@ YIN 使用延迟差分函数、累积均值归一化和阈值候选寻找周期�
 | 测试集分数高但泛化不好 | 用同一个 test 集反复调参，或只报告表现较好的隔离数据集。 | 保留历史分数，锁定开发/测试边界；调参后必须更换未查看 holdout，并同时报告所有测试集。 |
 | stable 延迟偏高 | 分析窗累积、投票、拒识等待和渲染都增加首次稳定时间。 | 从浏览器采集到 UI paint 建立统一时间戳；探索更短上下文、可变票数或时序模型，但不能牺牲拒识。 |
 | Windows 中 PyTorch/CUDA 导入失败 | 可选机器学习环境的 DLL、驱动或二进制依赖不兼容。 | 将 PyTorch、TensorFlow、CREPE 放入独立可选环境；浏览器产品的 YIN/STFT 链不依赖这些库。 |
-| ScriptProcessorNode 兼容债务 | 该浏览器 API 已废弃，但仍可作为现有兼容实现。 | 后续迁移到 AudioWorklet，并保持启动、失败、停止和兼容路径测试。 |
+| AudioWorklet 部署边界 | 集成分支已从 ScriptProcessorNode 迁移到 AudioWorklet，但资源同源加载、CSP、基路径和浏览器权限尚未完成实机验收。 | 在 Chrome/Edge 中验证 Worklet 静态资源、AudioContext 生命周期、权限拒绝回滚和 WSS 部署。 |
 | 生产部署无法连接 | 开发环境使用 ws、宽松 CORS 或硬编码 localhost。 | 通过构建配置提供后端 origin；HTTPS 页面使用 WSS；生产环境限制 CORS 来源。 |
 | 用户隐私风险 | 原始音频和录屏可能包含个人声音或环境信息。 | 不提交原始音频、凭据、缓存或录屏；仅保留经过审核的元信息、哈希与脱敏材料。 |
 
@@ -237,7 +252,7 @@ YIN 使用延迟差分函数、累积均值归一化和阈值候选寻找周期�
 2. **执行一次集中式真实设备验收**：在 Chrome 与 Edge 下记录版本、设备、采样率、权限和测试时间，覆盖吉他调弦、钢琴音区、真实和弦、练习、20 次启停和 10 分钟运行。
 3. **建立新的独立 holdout**：已查看的 Iowa 33 条与 GuitarSet test 应保留为历史诊断，不再用于调参后的“新测试”。
 4. **修复高优先级质量问题**：改进钢琴 voicing/短音/高音鲁棒性，改善和弦跨演奏者泛化，降低首次稳定延迟。
-5. **工程收敛**：迁移 AudioWorklet、统一三类 WebSocket 的协议守卫与分包语义、收紧 CORS/HTTPS/WSS、完善健康检查。
+5. **工程收敛**：完成 AudioWorklet 的浏览器部署验收，继续收紧 CORS/HTTPS/WSS、完善健康检查，并用采集到 UI paint 的统一时间戳复测稳定延迟。
 6. **交付材料定稿**：只有真实设备验收完成后，才录制最终演示视频并把实机镜头写入论文与答辩材料。
 
 ## 10. 维护约定

@@ -1,4 +1,5 @@
 import { ChordWebSocketResponse, isChordWebSocketResponse } from '@/types/chord'
+import { encodeFloat32LittleEndian } from '@/audio/pcm'
 
 export class ChordWebSocket {
   private ws: WebSocket | null = null
@@ -31,15 +32,18 @@ export class ChordWebSocket {
         resolveOnce()
       }
       socket.onerror = (event) => {
+        if (this.ws !== socket) return
         this.errorCallback?.(event)
         rejectOnce(new Error('和弦识别服务连接失败'))
       }
       socket.onclose = () => {
-        if (this.ws === socket) this.ws = null
+        const isCurrent = this.ws === socket
+        if (isCurrent) this.ws = null
         rejectOnce(new Error('和弦识别连接已在建立前关闭'))
-        this.closeCallback?.()
+        if (isCurrent) this.closeCallback?.()
       }
       socket.onmessage = (event) => {
+        if (this.ws !== socket) return
         try {
           const data: unknown = JSON.parse(event.data)
           if (!isChordWebSocketResponse(data)) throw new Error('schema mismatch')
@@ -53,13 +57,12 @@ export class ChordWebSocket {
 
   sendAudio(audio: Float32Array): void {
     if (this.ws?.readyState === WebSocket.OPEN) {
-      this.ws.send(audio.buffer.slice(audio.byteOffset, audio.byteOffset + audio.byteLength))
+      this.ws.send(encodeFloat32LittleEndian(audio))
     }
   }
 
   close(): void {
     const socket = this.ws
-    this.ws = null
     socket?.close()
   }
 

@@ -97,6 +97,25 @@ describe('TunerWebSocket', () => {
     client.close()
   })
 
+  it('reports a schema error instead of forwarding malformed JSON', async () => {
+    const client = new TunerWebSocket('ws://example.test/tuner')
+    const onMessage = vi.fn()
+    const onError = vi.fn()
+    client.onMessage(onMessage)
+    client.onError(onError)
+
+    const connected = client.connect()
+    const socket = FakeWebSocket.instances[0]
+    socket.open()
+    await connected
+    socket.receive(JSON.stringify({ silence: false, signal_state: 'stable' }))
+
+    expect(onMessage).not.toHaveBeenCalled()
+    expect(onError).toHaveBeenCalledWith(expect.any(Error))
+    expect((onError.mock.calls[0][0] as Error).message).toContain('响应格式')
+    client.close()
+  })
+
   it('reconnects after an unexpected close', async () => {
     const client = new TunerWebSocket('ws://example.test/tuner')
     const connected = client.connect()

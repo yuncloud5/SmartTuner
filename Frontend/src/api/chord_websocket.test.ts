@@ -30,6 +30,12 @@ class FakeWebSocket {
     this.onopen?.(new Event('open'))
   }
 
+  fail(): Event {
+    const event = new Event('error')
+    this.onerror?.(event)
+    return event
+  }
+
   receive(data: string): void {
     this.onmessage?.(new MessageEvent('message', { data }))
   }
@@ -124,6 +130,32 @@ describe('ChordWebSocket', () => {
     expect(onMessage).toHaveBeenCalledWith({ error: '采样率无效' })
   })
 
+  it('ignores late messages and errors from a replaced socket', async () => {
+    const client = new ChordWebSocket('ws://example.test/ws/chord')
+    const onMessage = vi.fn()
+    const onError = vi.fn()
+    client.onMessage(onMessage)
+    client.onError(onError)
+
+    const firstConnection = client.connect()
+    const firstSocket = FakeWebSocket.instances[0]
+    firstSocket.open()
+    await firstConnection
+    client.close()
+
+    const secondConnection = client.connect()
+    const secondSocket = FakeWebSocket.instances[1]
+    secondSocket.open()
+    await secondConnection
+
+    firstSocket.receive(JSON.stringify(stablePayload))
+    firstSocket.fail()
+
+    expect(onMessage).not.toHaveBeenCalled()
+    expect(onError).not.toHaveBeenCalled()
+    client.close()
+  })
+
   it('sends only the bytes represented by a Float32Array view', async () => {
     const client = new ChordWebSocket('ws://example.test/ws/chord')
     const connected = client.connect()
@@ -135,7 +167,9 @@ describe('ChordWebSocket', () => {
     client.sendAudio(backing.subarray(1, 3))
 
     const sent = socket.send.mock.calls[0][0] as ArrayBuffer
-    expect(Array.from(new Float32Array(sent))).toEqual([1.25, -2.5])
+    const view = new DataView(sent)
+    expect(view.getFloat32(0, true)).toBe(1.25)
+    expect(view.getFloat32(4, true)).toBe(-2.5)
   })
 
   it('closes the underlying socket only once', async () => {

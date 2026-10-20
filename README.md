@@ -2,9 +2,25 @@
 
 ## 基于公开时序音频特征的智能乐器（吉他/钢琴）调音与和弦练习辅助系统
 
-SmartTuner 是一个面向吉他与钢琴学习者的网页端音频分析系统。当前代码已提供吉他实时调音、钢琴单音识别、24 类大/小三和弦识别，以及本地化的和弦练习闭环（预设、评分、历史和实时页面）。Stage 5 的功能实现与自动化验收通过；真实浏览器流程与真实和弦音频验收仍待执行，不能由 Vitest/jsdom 外推。
+SmartTuner 是一个面向吉他与钢琴学习者的网页端音频分析系统。当前集成分支已提供吉他实时调音、钢琴单音识别、24 类大/小三和弦识别，以及本地化的和弦练习闭环（预设、评分、历史和实时页面）。代码、自动化测试和合成 HTTP/WebSocket 链路正在推进；真实浏览器流程、真实麦克风和真实乐器声学验收仍待执行，不能由自动化结果外推。
 
 第一次阅读代码时，先看 [SmartTuner 从零实现导读](docs/IMPLEMENTATION_GUIDE.md)；新电脑安装见[从零安装说明](docs/INSTALLATION.md)，阶段范围与验收条件见 [PROJECT_PLAN.md](PROJECT_PLAN.md)。
+
+本轮集成实施记录见 [docs/IMPLEMENTATION_LOG_2026-09-12.md](docs/IMPLEMENTATION_LOG_2026-09-12.md) 和
+[2026-09-16 续推进记录](docs/IMPLEMENTATION_LOG_2026-09-16.md)，其中记录了功能调用链、协议边界、验证结果和真实设备暂不验收的范围。
+
+## 2026-09-16 续推进快照
+
+当前工作分支为 `codex/integration-stage6`，从 `main @ 1097a9b` 创建，并合入
+`codex/stage6-system-acceptance @ 40b93ac` 的和弦、练习、评测和系统门禁能力。
+
+在三类 WebSocket 客户端之间新增共享的 `encodeFloat32LittleEndian()`，使钢琴和弦客户端
+也显式遵守 little-endian PCM，而不依赖宿主机字节序；对应视图切片和端序测试已加入。
+本轮新鲜自动化结果：后端 `627 passed, 6 warnings`；前端 `18` 个测试文件、`146`
+项通过；前端覆盖率 Statements `87.66%`、Branches `82.42%`、Functions `88.44%`、
+Lines `89.31%`；类型检查、生产构建和 12 个资源预算检查通过。`npm audit` 当前仍有
+3 个 moderate 漏洞且无可用修复。本轮不执行真实乐器检验，真实设备和声学结论保持
+`PENDING`。
 
 ## 当前基线
 
@@ -19,6 +35,10 @@ SmartTuner 是一个面向吉他与钢琴学习者的网页端音频分析系统
 ### 已实现的功能
 
 - 音频预处理、原始信号静音门限、YIN 单音音高检测和滑动缓冲。
+- 浏览器使用 `AudioWorkletNode` 聚合固定大小的单声道 Float32 PCM 帧；Worklet 脚本作为
+  `audio/microphone-processor.js` 静态资源发布，不再依赖已废弃的 `ScriptProcessorNode`。
+- 三类 WebSocket 客户端通过共享 PCM 编码器显式写入 little-endian 字节，并保留
+  `Float32Array` 子视图的精确范围，避免把底层 backing buffer 的额外样本发给后端。
 - 频率、MIDI 编号、音名、标准频率和音分偏差转换。
 - 吉他 Standard、Drop D、Open G 和逐弦自定义目标音；目标调弦只参与检测后的弦匹配。
 - 吉他单次分析 REST API、实时 WebSocket、固定 hop 分析、中值滤波、稳定性判定、状态滞回和静音防抖。

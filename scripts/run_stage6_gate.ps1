@@ -54,6 +54,10 @@ function Invoke-Checked {
 }
 
 function Resolve-ProjectPython {
+    param(
+        [switch]$AllowSystemFallback
+    )
+
     $candidates = @(
         (Join-Path $repoRoot '.venv\python.exe'),
         (Join-Path $repoRoot '.venv\Scripts\python.exe')
@@ -63,6 +67,17 @@ function Resolve-ProjectPython {
             return (Resolve-Path -LiteralPath $candidate).Path
         }
     }
+
+    if ($AllowSystemFallback) {
+        foreach ($commandName in @('python.exe', 'python')) {
+            $command = Get-Command $commandName -ErrorAction SilentlyContinue
+            if ($null -ne $command -and $command.Source) {
+                Write-Warning "No project .venv found; lifecycle-only mode will use system Python at $($command.Source)."
+                return $command.Source
+            }
+        }
+    }
+
     throw 'No project Python found. Install Backend/requirements-py311-dev-lock.txt into .venv first.'
 }
 
@@ -129,10 +144,23 @@ if ([string]::IsNullOrWhiteSpace($ServerModule)) {
     throw 'ServerModule must not be empty.'
 }
 
-$python = Resolve-ProjectPython
+$python = if ($LifecycleOnly) {
+    Resolve-ProjectPython -AllowSystemFallback
+}
+else {
+    Resolve-ProjectPython
+}
 $pythonVersion = (& $python -c 'import platform; print(platform.python_version())').Trim()
-if ($LASTEXITCODE -ne 0 -or -not $pythonVersion.StartsWith('3.11.')) {
-    throw "Stage 6 requires Python 3.11.x; active project Python is $pythonVersion."
+if ($LASTEXITCODE -ne 0) {
+    throw "Unable to query the active project Python version: $python."
+}
+if (-not $pythonVersion.StartsWith('3.11.')) {
+    if ($LifecycleOnly) {
+        Write-Warning "Lifecycle-only mode is using Python $pythonVersion; the full Stage 6 gate still requires Python 3.11.x."
+    }
+    else {
+        throw "Stage 6 requires Python 3.11.x; active project Python is $pythonVersion."
+    }
 }
 $durationArgument = $SoakDurationSeconds.ToString(
     '0.###',

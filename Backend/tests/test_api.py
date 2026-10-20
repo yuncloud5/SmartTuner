@@ -243,6 +243,10 @@ class TestBytesToFloat32:
         # 1 字节无法解析为 float32
         assert _bytes_to_float32(b"\xff") is None
 
+    def test_non_finite_binary_returns_none(self) -> None:
+        """NaN/Infinity 不能进入实时检测器。"""
+        assert _bytes_to_float32(np.asarray([np.nan], dtype="<f4").tobytes()) is None
+
     def test_output_dtype(self) -> None:
         """输出必须为 float32。"""
         data = struct.pack("<2f", 1.0, 2.0)
@@ -328,6 +332,19 @@ class TestWebSocketTuner:
         assert third["target_note"] == "E2"
         assert third["analysis_time_ms"] >= 0.0
 
+    def test_websocket_processes_every_crossed_hop_in_one_frame(self, client: TestClient) -> None:
+        """一个大 PCM 帧跨过多个 hop 时不能只分析一次。"""
+        sample_rate = 16000
+        t = np.arange(6144, dtype=np.float64) / sample_rate
+        audio = (0.8 * np.sin(2 * np.pi * 82.41 * t)).astype(np.float32)
+
+        with client.websocket_connect("/ws/tuner?sample_rate=16000") as ws:
+            ws.send_bytes(audio.tobytes())
+            results = [ws.receive_json() for _ in range(3)]
+
+        assert [result["sample_count"] for result in results] == [1, 2, 3]
+        assert results[-1]["signal_state"] == "stable"
+
     def test_websocket_tuner_keeps_d2_accurate_at_browser_48khz(
         self,
         client: TestClient,
@@ -397,6 +414,20 @@ class TestPianoApi:
         assert third["signal_state"] == "stable"
         assert third["note"] == "A4"
         assert third["analysis_time_ms"] >= 0.0
+
+    def test_websocket_processes_every_crossed_hop_in_one_frame(self, client: TestClient) -> None:
+        """钢琴 WebSocket 也必须保留单个大帧跨越的所有 hop。"""
+        sample_rate = 16000
+        t = np.arange(6144, dtype=np.float64) / sample_rate
+        audio = (0.8 * np.sin(2 * np.pi * 440.0 * t)).astype(np.float32)
+
+        with client.websocket_connect("/ws/piano?sample_rate=16000") as ws:
+            ws.send_bytes(audio.tobytes())
+            results = [ws.receive_json() for _ in range(3)]
+
+        assert [result["sample_count"] for result in results] == [1, 2, 3]
+        assert results[-1]["signal_state"] == "stable"
+        assert results[-1]["note"] == "A4"
 
     def test_websocket_detects_a0_at_browser_48khz(self, client: TestClient) -> None:
         """浏览器 48 kHz 流应使用低音安全窗口并稳定输出 A0。"""

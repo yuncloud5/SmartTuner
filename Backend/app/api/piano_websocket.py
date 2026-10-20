@@ -11,6 +11,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from app.piano.recognizer import PianoRecognizer
 from app.realtime.buffer import AudioBuffer
 from app.realtime.note_stabilizer import NoteStabilizationOutcome, NoteStabilizer
+from app.audio.pcm import decode_float32_frame
 
 ANALYSIS_HOP_SIZE = 1024
 
@@ -36,27 +37,37 @@ async def websocket_piano(websocket: WebSocket, sample_rate: int = 16000) -> Non
     try:
         while True:
             data = await websocket.receive_bytes()
-            if not data or len(data) % 4:
-                await websocket.send_json({"error": "音频数据必须是 float32 PCM"})
+            try:
+                audio = decode_float32_frame(data)
+            except ValueError as exc:
+                await websocket.send_json({"error": str(exc)})
                 continue
-            audio = np.frombuffer(data, dtype="<f4").copy()
-            buffer.write(audio)
-            samples_since_analysis += audio.size
-            if buffer.available < analysis_window_size or samples_since_analysis < ANALYSIS_HOP_SIZE:
-                continue
-            samples_since_analysis %= ANALYSIS_HOP_SIZE
-            started = perf_counter()
-            note = await asyncio.to_thread(
-                recognizer.process,
-                buffer.read_window(analysis_window_size),
-            )
-            analysis_time_ms = (perf_counter() - started) * 1000.0
-            await websocket.send_json(
-                _to_response(
-                    stabilizer.push(note),
-                    analysis_time_ms=analysis_time_ms,
+
+            offset = 0
+            while offset < audio.size:
+                samples_to_hop = ANALYSIS_HOP_SIZE - samples_since_analysis
+                chunk_size = min(samples_to_hop, audio.size - offset)
+                buffer.write(audio[offset : offset + chunk_size])
+                offset += chunk_size
+                samples_since_analysis += chunk_size
+                if samples_since_analysis < ANALYSIS_HOP_SIZE:
+                    continue
+                samples_since_analysis = 0
+                if buffer.available < analysis_window_size:
+                    continue
+
+                started = perf_counter()
+                note = await asyncio.to_thread(
+                    recognizer.process,
+                    buffer.read_window(analysis_window_size),
                 )
-            )
+                analysis_time_ms = (perf_counter() - started) * 1000.0
+                await websocket.send_json(
+                    _to_response(
+                        stabilizer.push(note),
+                        analysis_time_ms=analysis_time_ms,
+                    )
+                )
     except WebSocketDisconnect:
         return
 

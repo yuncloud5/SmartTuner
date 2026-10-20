@@ -18,7 +18,6 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import struct
 from time import perf_counter
 from typing import Optional
 
@@ -30,6 +29,7 @@ from app.realtime.tuner import RealTimeTuner
 from app.realtime.stabilizer import ResultStabilizer, StabilizationOutcome
 from app.music.note_converter import frequency_to_note
 from app.tuning.tuning_engine import TuningEngine
+from app.audio.pcm import decode_float32_frame
 
 logger = logging.getLogger(__name__)
 
@@ -126,32 +126,31 @@ async def websocket_tuner(
                 await websocket.send_json({"error": "无效的音频数据"})
                 continue
 
-            # 写入滑动窗口缓冲区
-            buffer.write(audio)
-            samples_since_analysis += audio.size
+            # Split arbitrary message sizes at hop boundaries.  This keeps
+            # tuner semantics aligned with chord/piano and prevents crossed
+            # hops from being silently discarded.
+            offset = 0
+            while offset < audio.size:
+                samples_to_hop = ANALYSIS_HOP_SIZE - samples_since_analysis
+                chunk_size = min(samples_to_hop, audio.size - offset)
+                buffer.write(audio[offset : offset + chunk_size])
+                offset += chunk_size
+                samples_since_analysis += chunk_size
+                if samples_since_analysis < ANALYSIS_HOP_SIZE:
+                    continue
+                samples_since_analysis = 0
+                if buffer.available < analysis_window_size:
+                    continue
 
-            # 数据不足分析窗口时跳过
-            if buffer.available < analysis_window_size:
-                continue
+                window = buffer.read_window(analysis_window_size)
+                started = perf_counter()
+                result = await asyncio.to_thread(tuner.process, window)
+                analysis_time_ms = (perf_counter() - started) * 1000.0
 
-            # 缓冲区填满后，按固定 hop 做重叠窗口分析。单个较大的音频
-            # 分包最多触发一次分析；余量会保留到下个分包。
-            if samples_since_analysis < ANALYSIS_HOP_SIZE:
-                continue
-            samples_since_analysis %= ANALYSIS_HOP_SIZE
-
-            # 取出分析窗口
-            window = buffer.read_window(analysis_window_size)
-
-            # 执行调音分析（在线程池中运行以避免阻塞事件循环）
-            started = perf_counter()
-            result = await asyncio.to_thread(tuner.process, window)
-            analysis_time_ms = (perf_counter() - started) * 1000.0
-
-            outcome = stabilizer.push(result)
-            await websocket.send_json(
-                _outcome_to_response(outcome, analysis_time_ms=analysis_time_ms)
-            )
+                outcome = stabilizer.push(result)
+                await websocket.send_json(
+                    _outcome_to_response(outcome, analysis_time_ms=analysis_time_ms)
+                )
 
     except WebSocketDisconnect:
         logger.info("WebSocket 调音连接已断开（客户端主动关闭）")
@@ -185,27 +184,9 @@ def _bytes_to_float32(data: bytes) -> Optional[np.ndarray]:
     np.ndarray or None
         解析后的 float32 数组，解析失败时返回 None。
     """
-    if not data:
-        return None
-
-    # 尝试 JSON 解析（兼容文本客户端）
     try:
-        text = data.decode("utf-8")
-        values = json.loads(text)
-        if isinstance(values, list):
-            return np.array(values, dtype=np.float32)
-    except (UnicodeDecodeError, json.JSONDecodeError):
-        pass
-
-    # 按 float32 little-endian 解析
-    num_samples = len(data) // 4
-    if num_samples == 0:
-        return None
-
-    try:
-        samples = struct.unpack(f"<{num_samples}f", data[: num_samples * 4])
-        return np.array(samples, dtype=np.float32)
-    except struct.error:
+        return decode_float32_frame(data, allow_json=True)
+    except ValueError:
         return None
 
 
