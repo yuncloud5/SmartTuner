@@ -150,6 +150,7 @@ describe('Tuner view lifecycle', () => {
 
   it('shows an invalid backend origin before acquiring the microphone', async () => {
     vi.stubEnv('VITE_BACKEND_WS_ORIGIN', 'http://localhost:18000')
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
     const wrapper = mountTuner()
 
     await start(wrapper)
@@ -157,6 +158,7 @@ describe('Tuner view lifecycle', () => {
     expect(wrapper.text()).toContain('VITE_BACKEND_WS_ORIGIN')
     expect(harness.microphones).toHaveLength(0)
     expect(harness.sockets).toHaveLength(0)
+    consoleError.mockRestore()
   })
 
   it('starts capture, connects with the actual sample rate, and forwards frames', async () => {
@@ -221,6 +223,7 @@ describe('Tuner view lifecycle', () => {
 
   it('shows a connection error and releases both resources', async () => {
     const wrapper = mountTuner()
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
     await start(wrapper)
 
     harness.sockets[0].emitError()
@@ -230,6 +233,7 @@ describe('Tuner view lifecycle', () => {
     expect(harness.sockets[0].close).toHaveBeenCalledOnce()
     expect(harness.microphones[0].stop).toHaveBeenCalledOnce()
     expect(wrapper.text()).toContain('开始调音')
+    consoleError.mockRestore()
   })
 
   it('user stop closes resources, resets the store, and leaves the session stopped', async () => {
