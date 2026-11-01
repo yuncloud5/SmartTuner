@@ -213,4 +213,3 @@ SmartTuner 已形成从浏览器采集到反馈、练习、评测和系统门禁
 4. Stage 4 实验机器真值：[STAGE4_REPORT.md](../experiments/stage4/STAGE4_REPORT.md) 及其 `raw/*.json`、CSV、PNG。
 5. Stage 6 正式证据：[2026-08-12-stage6-system-soak-v2.json](../acceptance/evidence/2026-08-12-stage6-system-soak-v2.json)。
 6. 跨浏览器与实机人工协议：[STAGE6_CROSS_BROWSER_MANUAL_ACCEPTANCE.md](../acceptance/STAGE6_CROSS_BROWSER_MANUAL_ACCEPTANCE.md)。
-

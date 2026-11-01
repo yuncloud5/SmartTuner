@@ -11,4 +11,3 @@ S09,,,synthetic-network,600.094 s 1942/1942 zero errors,Stage6 v2 JSON,READY,L3 
 S10,,,public-dataset,piano and latency failures,Stage4 raw summary JSON,READY,
 S11,,,real-device,stop releases resources and prevents reconnect,final manual acceptance,PENDING,Wait about five seconds
 S12,,,static,qualified conclusion,thesis draft,READY,
-

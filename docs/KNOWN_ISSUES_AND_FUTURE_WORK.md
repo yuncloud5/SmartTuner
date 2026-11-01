@@ -61,4 +61,3 @@ Stage 6 PowerShell 生命周期门禁已允许 `-LifecycleOnly` 在没有项目 
 ## 推荐迭代顺序
 
 先完成真实设备集中验收并固定失败；再建立新钢琴与跨演奏者 holdout；随后优化 voicing/偏调/稳定延迟；再完善 AudioWorklet 的浏览器部署验收和统一协议。扩展七和弦或深度模型应排在这些基础质量问题之后。
-

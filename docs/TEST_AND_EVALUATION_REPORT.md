@@ -77,4 +77,3 @@ GuitarSet development 只用于锁定 CQT 参数和门限。跨演奏者 test �
 - 一键门禁：仓库根目录 `scripts/run_stage6_gate.ps1`
 - Stage 4 数据与命令：[experiments/README.md](../experiments/README.md)
 - 正式系统证据：[JSON](acceptance/evidence/2026-08-12-stage6-system-soak-v2.json) / [Markdown](acceptance/evidence/2026-08-12-stage6-system-soak-v2.md)
-
