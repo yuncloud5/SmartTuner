@@ -1,0 +1,26 @@
+{
+  "schema_version": "smarttuner-public-manifest-summary-v1",
+  "dataset_id": "iowa-piano-2001-holdout-v2-v1",
+  "source_page_url": "https://theremin.music.uiowa.edu/MISPiano.html",
+  "license": "University of Iowa MIS: downloadable and usable without restrictions",
+  "manifest_sha256": "cecdc948b623aef40d6999fe6af2962d7a2d6937263e888df30b856da6558149",
+  "sample_count": 33,
+  "counts_by_dynamic": {
+    "pp": 11,
+    "mf": 11,
+    "ff": 11
+  },
+  "counts_by_register": {
+    "low": 9,
+    "middle": 15,
+    "high": 9
+  },
+  "clip_offset_method": "onset-aligned (-40 dBFS peak-relative 10 ms frames + 20 ms guard)",
+  "selection_boundary": "Evenly spaced selection over files not used by the development subset or holdout v1, per dynamic; fixed before any prediction.",
+  "audio_sets": {
+    "test": {
+      "sha256": "9ae98f05fdeda4a13b1f86bc8efa164ec0011f56cc3b2d31788f7c904a61206d",
+      "file_count": 33
+    }
+  }
+}

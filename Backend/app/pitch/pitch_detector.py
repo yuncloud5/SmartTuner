@@ -17,6 +17,8 @@ from __future__ import annotations
 import numpy as np
 import librosa
 
+from app.pitch.spectral_assist import high_register_f0
+
 
 class PitchDetector:
     """
@@ -60,6 +62,9 @@ class PitchDetector:
         fmax: float = 1000.0,
         frame_length: int = 2048,
         center: bool = True,
+        high_register_assist: bool = False,
+        high_register_floor_hz: float = 1500.0,
+        subharmonic_guard_ratio: float = 0.30,
     ) -> None:
         if sample_rate <= 0:
             raise ValueError(
@@ -86,12 +91,27 @@ class PitchDetector:
             raise TypeError(
                 f"center 必须为 bool，当前类型: {type(center).__name__}"
             )
+        if type(high_register_assist) is not bool:
+            raise TypeError(
+                "high_register_assist 必须为 bool，"
+                f"当前类型: {type(high_register_assist).__name__}"
+            )
+        if high_register_floor_hz <= 0:
+            raise ValueError("high_register_floor_hz 必须为正数")
+        if not 0.0 < subharmonic_guard_ratio <= 1.0:
+            raise ValueError(
+                "subharmonic_guard_ratio 必须在 (0, 1] 区间内，"
+                f"当前值: {subharmonic_guard_ratio}"
+            )
 
         self._sample_rate = sample_rate
         self._fmin = fmin
         self._fmax = fmax
         self._frame_length = frame_length
         self._center = center
+        self._high_register_assist = high_register_assist
+        self._high_register_floor_hz = high_register_floor_hz
+        self._subharmonic_guard_ratio = subharmonic_guard_ratio
 
     @property
     def sample_rate(self) -> int:
@@ -117,6 +137,11 @@ class PitchDetector:
     def center(self) -> bool:
         """librosa YIN 是否对分析帧做中心补零。"""
         return self._center
+
+    @property
+    def high_register_assist(self) -> bool:
+        """是否启用高音区频谱辅助。"""
+        return self._high_register_assist
 
     def detect(self, audio: np.ndarray) -> float:
         """
@@ -207,5 +232,18 @@ class PitchDetector:
         # 中位数落在合理范围外视为无效
         if median_f0 < self._fmin or median_f0 > self._fmax:
             return 0.0
+
+        # 可选的高音区频谱辅助：仅修正已获得的有效 YIN 估计，拒绝时保持原值。
+        if self._high_register_assist:
+            assisted = high_register_f0(
+                audio,
+                self._sample_rate,
+                fmin=self._fmin,
+                fmax=self._fmax,
+                floor_hz=self._high_register_floor_hz,
+                guard_ratio=self._subharmonic_guard_ratio,
+            )
+            if assisted > 0.0:
+                return round(assisted, 1)
 
         return round(median_f0, 1)

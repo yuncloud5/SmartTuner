@@ -73,6 +73,17 @@ class RealTimeTuner:
         是否执行直流偏移去除，默认 True。
     apply_normalization : bool
         是否执行峰值归一化，默认 True。
+    silence_threshold : float
+        原始 RMS 静音门限，默认 1e-3。钢琴路径传入更低的值以覆盖 pp 力度
+        （公开录音中 pp 片段 RMS 约 5e-4–8e-4），吉他路径保持不变。
+    high_register_assist : bool
+        是否为音高检测启用高音区频谱辅助，默认 False（吉他路径不启用）。
+        钢琴路径启用：高音区 YIN 差函数在真实周期处平坦，会锁到虚假低周率，
+        频谱辅助在最强峰 ≥ floor 且无显著次谐波时予以修正。
+    high_register_floor_hz : float
+        频谱辅助的最低触发频率，默认 1500.0 Hz。
+    subharmonic_guard_ratio : float
+        频谱辅助的次谐波守卫比例，默认 0.30。
 
     Raises
     ------
@@ -104,6 +115,9 @@ class RealTimeTuner:
         apply_dc_removal: bool = True,
         apply_normalization: bool = True,
         silence_threshold: float = 1e-3,
+        high_register_assist: bool = False,
+        high_register_floor_hz: float = 1500.0,
+        subharmonic_guard_ratio: float = 0.30,
     ) -> None:
         if sample_rate <= 0:
             raise ValueError(f"sample_rate 必须为正整数，当前值: {sample_rate}")
@@ -118,6 +132,9 @@ class RealTimeTuner:
         self._apply_dc_removal: bool = apply_dc_removal
         self._apply_normalization: bool = apply_normalization
         self._silence_threshold: float = silence_threshold
+        self._high_register_assist: bool = high_register_assist
+        self._high_register_floor_hz: float = high_register_floor_hz
+        self._subharmonic_guard_ratio: float = subharmonic_guard_ratio
 
         analysis_window_size = (
             _tuner_analysis_window_size(sample_rate, fmin)
@@ -132,6 +149,9 @@ class RealTimeTuner:
             fmax=fmax,
             frame_length=analysis_window_size,
             center=pitch_center,
+            high_register_assist=high_register_assist,
+            high_register_floor_hz=high_register_floor_hz,
+            subharmonic_guard_ratio=subharmonic_guard_ratio,
         )
         self._tuning_engine: TuningEngine = (
             tuning_engine
@@ -172,6 +192,9 @@ class RealTimeTuner:
             "raw_rms_silence_threshold": self._silence_threshold,
             "dc_removal": self._apply_dc_removal,
             "peak_normalization": self._apply_normalization,
+            "high_register_assist": self._high_register_assist,
+            "high_register_floor_hz": self._high_register_floor_hz,
+            "subharmonic_guard_ratio": self._subharmonic_guard_ratio,
         }
 
     @property

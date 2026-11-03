@@ -38,7 +38,7 @@ SOURCE_DIRECTORY_URL = (
     "https://theremin.music.uiowa.edu/sound%20files/MIS/Piano_Other/piano"
 )
 LICENSE = "University of Iowa MIS: downloadable and usable without restrictions"
-DATASET_ID = "iowa-piano-2001-holdout-v1"
+DEFAULT_DATASET_ID = "iowa-piano-2001-holdout-v1"
 PERFORMER_ID = "iowa-evan-mazunik"
 INSTRUMENT_ID = "iowa-steinway-model-b-2001"
 GROUP_ID = "iowa-steinway-b-evan-mazunik-2001-holdout"
@@ -99,15 +99,24 @@ def _label(note: str) -> str:
     return note
 
 
-def select_holdout() -> list[dict[str, str]]:
-    """Apply the fixed selection rule; returns rows sorted by dynamic then pitch."""
+def select_holdout(excluded_filenames: set[str] | None = None) -> list[dict[str, str]]:
+    """Apply the fixed selection rule; returns rows sorted by dynamic then pitch.
+
+    ``excluded_filenames`` are source AIFF filenames already consumed by
+    earlier splits (development subset, first holdout); they are removed
+    from the candidate pool before the evenly spaced pick.
+    """
+    excluded = excluded_filenames or set()
     selected: list[dict[str, str]] = []
     for dynamic in ("pp", "mf", "ff"):
         development_labels = {
             _label_from_sharp(note) for note in DEVELOPMENT_NOTES[dynamic]
         }
         available = [
-            note for note in UPSTREAM_NOTES[dynamic] if _label(note) not in development_labels
+            note
+            for note in UPSTREAM_NOTES[dynamic]
+            if _label(note) not in development_labels
+            and f"Piano.{dynamic}.{note}.aiff" not in excluded
         ]
         count = len(available)
         if count < 11:
@@ -139,22 +148,33 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _download(filename: str, target: Path) -> None:
+def _download(filename: str, target: Path, attempts: int = 6) -> None:
+    """Download one source file with retries; the upstream server drops
+    long sessions intermittently, so each attempt re-opens the connection."""
+    import time
     from urllib.parse import quote
 
     url = f"{SOURCE_DIRECTORY_URL}/{quote(filename)}"
     temporary = target.with_suffix(target.suffix + ".part")
-    temporary.unlink(missing_ok=True)
-    try:
-        with urlopen(url, timeout=120) as response, temporary.open("xb") as handle:
-            while True:
-                block = response.read(1024 * 1024)
-                if not block:
-                    break
-                handle.write(block)
-        temporary.replace(target)
-    finally:
+    last_error: Exception | None = None
+    for attempt in range(attempts):
         temporary.unlink(missing_ok=True)
+        try:
+            with urlopen(url, timeout=180) as response, temporary.open("xb") as handle:
+                while True:
+                    block = response.read(1024 * 1024)
+                    if not block:
+                        break
+                    handle.write(block)
+            temporary.replace(target)
+            return
+        except Exception as error:  # retried below, then re-raised
+            last_error = error
+            if attempt < attempts - 1:
+                time.sleep(min(2 ** attempt, 16))
+        finally:
+            temporary.unlink(missing_ok=True)
+    raise RuntimeError(f"failed to download {filename}: {last_error}")
 
 
 def _onset_start_samples(mono, sample_rate: int) -> int:
@@ -171,7 +191,7 @@ def _onset_start_samples(mono, sample_rate: int) -> int:
     return 0
 
 
-def prepare(root: Path) -> dict[str, object]:
+def prepare(root: Path, dataset_id: str, samples_module: Path, excluded_filenames: set[str]) -> dict[str, object]:
     import numpy as np
     from scipy.signal import resample_poly
 
@@ -180,7 +200,6 @@ def prepare(root: Path) -> dict[str, object]:
     source_directory.mkdir(parents=True, exist_ok=True)
     audio_directory.mkdir(parents=True, exist_ok=True)
 
-    samples_module = BACKEND_ROOT / "scripts" / "iowa_piano_holdout_samples.py"
     pinned: dict[str, dict[str, object]] = {}
     if samples_module.exists():
         namespace: dict[str, object] = {}
@@ -188,7 +207,7 @@ def prepare(root: Path) -> dict[str, object]:
         for sample in namespace["SAMPLES"]:
             pinned[sample["filename"]] = sample
 
-    selected = select_holdout()
+    selected = select_holdout(excluded_filenames)
     records: list[dict[str, object]] = []
     for item in selected:
         filename = item["filename"]
@@ -266,7 +285,13 @@ def _note_sort_key(label: str) -> tuple[int, int]:
     return (octave, order[pitch])
 
 
-def write_manifest(root: Path, records: list[dict[str, object]]) -> None:
+def write_manifest(
+    root: Path,
+    records: list[dict[str, object]],
+    dataset_id: str,
+    group_id: str,
+    selection_boundary: str,
+) -> None:
     rows = []
     for record in sorted(records, key=lambda item: (_note_sort_key(str(item["label"])), str(item["dynamic"]))):
         rows.append(
@@ -276,7 +301,7 @@ def write_manifest(root: Path, records: list[dict[str, object]]) -> None:
                 "instrument": "piano",
                 "split": "test",
                 "source_kind": "public",
-                "group_id": GROUP_ID,
+                "group_id": group_id,
                 "audio_path": f"audio/{record['flac']}",
                 "label": record["label"],
                 "offset_seconds": f"{record['offset_seconds']:.6f}",
@@ -326,7 +351,7 @@ def write_manifest(root: Path, records: list[dict[str, object]]) -> None:
 
     metadata = {
         "schema_version": "smarttuner-public-dataset-v1",
-        "dataset_id": DATASET_ID,
+        "dataset_id": dataset_id,
         "source_page_url": SOURCE_PAGE_URL,
         "license": LICENSE,
         "selection": (
@@ -376,7 +401,7 @@ def write_manifest(root: Path, records: list[dict[str, object]]) -> None:
 
     summary = {
         "schema_version": "smarttuner-public-manifest-summary-v1",
-        "dataset_id": DATASET_ID,
+        "dataset_id": dataset_id,
         "source_page_url": SOURCE_PAGE_URL,
         "license": LICENSE,
         "manifest_sha256": hashlib.sha256(manifest_bytes).hexdigest(),
@@ -384,10 +409,7 @@ def write_manifest(root: Path, records: list[dict[str, object]]) -> None:
         "counts_by_dynamic": counts_by_dynamic,
         "counts_by_register": counts_by_register,
         "clip_offset_method": "onset-aligned (-40 dBFS peak-relative 10 ms frames + 20 ms guard)",
-        "selection_boundary": (
-            "Evenly spaced selection over non-development files per dynamic; "
-            "fixed before any prediction."
-        ),
+        "selection_boundary": selection_boundary,
         "audio_sets": {
             "test": {
                 "sha256": audio_digest,
@@ -400,12 +422,52 @@ def write_manifest(root: Path, records: list[dict[str, object]]) -> None:
     )
 
 
+def _excluded_filenames(manifest_paths: list[Path]) -> set[str]:
+    import csv
+
+    excluded: set[str] = set()
+    for manifest_path in manifest_paths:
+        for row in csv.DictReader(manifest_path.open(encoding="utf-8")):
+            flac = Path(row["audio_path"]).stem
+            excluded.add(f"{flac}.aiff")
+    return excluded
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--dataset-root", type=Path, required=True)
+    parser.add_argument("--dataset-id", default=DEFAULT_DATASET_ID)
+    parser.add_argument("--group-id", default=GROUP_ID)
+    parser.add_argument(
+        "--samples-module",
+        type=Path,
+        default=BACKEND_ROOT / "scripts" / "iowa_piano_holdout_samples.py",
+    )
+    parser.add_argument(
+        "--exclude-manifest",
+        type=Path,
+        action="append",
+        default=[],
+        help="manifest whose audio files must leave the candidate pool",
+    )
+    parser.add_argument(
+        "--selection-boundary",
+        default=(
+            "Evenly spaced selection over non-development files per dynamic; "
+            "fixed before any prediction."
+        ),
+    )
     args = parser.parse_args()
-    result = prepare(args.dataset_root)
-    write_manifest(args.dataset_root, result["records"])
+
+    excluded = _excluded_filenames(list(args.exclude_manifest))
+    result = prepare(args.dataset_root, args.dataset_id, args.samples_module, excluded)
+    write_manifest(
+        args.dataset_root,
+        result["records"],
+        args.dataset_id,
+        args.group_id,
+        args.selection_boundary,
+    )
     print(f"prepared {len(result['records'])} holdout files at {args.dataset_root}")
     return 0
 

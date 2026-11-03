@@ -130,6 +130,24 @@ python Backend/scripts/summarize_stage4_piano.py --result experiments/reproduced
 
 结论：**较历史基线显著改善但目标仍未达到**。正确样本 MAE 9.70 cents 达到 10 音分目标，但 accuracy 0.6970 距 95% 仍远，主要缺口是 pp 覆盖率（门限）与高音区次谐波。本轮在开发集上验证并**放弃**了三类候选修复，均记录在案：单窗频谱八度校正（把弱基频的低音翻倍，准确率反降）、`librosa.yin` 的 `trough_threshold` 调整（0.1–0.3 无差异，≥0.5 变差）、逐帧频谱打分选帧（修好个别 C8 但打破更多低音）。剩余缺口的下一步方向是 pYIN 式多帧时序建模或与 CREPE 等学习模型对比，而非继续调单窗阈值。
 
+### E1/E2 续二：钢琴专用门限与高音区频谱辅助（2026-11-03）
+
+在开发诊断集上完成两项产品改动，均有确定性证据：
+
+1. **钢琴专用静音门限 5e-4**（吉他路径保持 1e-3）。A/B 扫描显示 5e-4 是覆盖率的甜点：pp 覆盖率 0.636→1.000，且 pp 信号级别（3e-4）白噪声误触发 0/100；3e-4 门限在自己信号级别即漏误触发（27/100），不可用。注意 5e-4–1e-3 噪声带会经 YIN 产生误报（57/100），这是已量化并接受的权衡，实时路径另有稳定器过滤。
+2. **高音区频谱辅助**（`app/pitch/spectral_assist.py`，仅钢琴路径启用）。CMNDF 调试证实高音区 YIN 差函数在真实周期处接近平坦（C8 处 ≈1.11），而频谱峰清晰；辅助在最强峰 ≥1500 Hz 且 P/2、P/3 无 ≥30% 能量时将 f0 修正为插值峰。它只修正已有 YIN 估计、从不复活拒绝——白噪声探针证实零新增误触发（assisted=0）。
+
+**新 holdout（v2，33 个全新未见文件，排除开发集与 holdout v1 后等距选择）上的 A/B**，v1 为 `8331b50` 提交的代码：
+
+| 配置 | accuracy | coverage | MAE cents | high | middle | low | pp acc | pp cov |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| v1 对照 | 0.6364 | 0.9091 | 11.61 | 0.2222 | 0.8000 | 0.7778 | 0.3636 | 0.7273 |
+| **v2（门限+辅助）** | **0.6970** | **0.9697** | 11.42 | **0.4444** | 0.8000 | 0.7778 | **0.4545** | **0.9091** |
+
+结论：**同一批未见文件上 v2 较 v1 accuracy +6.1 点、高音区翻倍、覆盖率 +6 点**；ff/mf 均 0.8182 且覆盖率 1.0。剩余 10 个失败：4 个低/中音区边界半音错误（如 `B0→C1`、`C3→C2`，与历史钢琴走音和拉伸调音一致）、3 个 `A#7/Bb7` 家族失败（守卫拒触发时的次谐波或 +1 半音）、`pp.F6→A#4` 与 `mf.Gb6→B4` 次谐波、1 个 pp 拒绝。距 95% 目标仍远；下一枪是次谐波守卫拒触发的情形（需要能解释“峰值在但次谐波也在”的和声模型）与边界半音的稳健判决。
+
+证据：[v1 对照](piano-holdout-v2-v1control/raw/summary.json)、[v2](piano-holdout-v2-v2/raw/summary.json)、[v2 失败样本](piano-holdout-v2-v2/failure_cases.csv)；数据集 `experiments/datasets/iowa-piano-2001-holdout-v2/`（音频 gitignore）；产品改动见 `app/pitch/spectral_assist.py`、`app/piano/recognizer.py`，测试 `Backend/tests/test_spectral_assist.py`（12 项）。
+
 ### E3/E4：24 类和弦分类与混淆矩阵
 
 - 原始结果：[三组 raw 目录](evaluation/raw/)、[逐类指标](evaluation/per_class_metrics.csv)、[全部失败案例](evaluation/failure_cases.csv)。

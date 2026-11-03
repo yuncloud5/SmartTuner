@@ -416,7 +416,11 @@ def test_piano_evaluator_publishes_product_yin_configuration() -> None:
     assert config["sample_rate"] == 16000
     assert config["frame_length_samples"] == 4096
     assert config["center"] is False
-    assert config["raw_rms_silence_threshold"] == pytest.approx(1e-3)
+    # Piano-specific gate since the 2026-11-03 pp-coverage workstream.
+    assert config["raw_rms_silence_threshold"] == pytest.approx(5e-4)
+    assert config["high_register_assist"] is True
+    assert config["high_register_floor_hz"] == 1500.0
+    assert config["subharmonic_guard_ratio"] == 0.30
     assert config["midi_min"] == 21
     assert config["midi_max"] == 108
 

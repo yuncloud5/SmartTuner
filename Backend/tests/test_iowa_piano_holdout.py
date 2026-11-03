@@ -71,6 +71,14 @@ def test_selection_rule_is_deterministic() -> None:
     assert len(first) == 33
 
 
+def test_selection_rule_excludes_consumed_files() -> None:
+    excluded = {f"Piano.ff.{note}.aiff" for note in ("A#0", "G1", "D2", "B2", "G3", "E4", "C#5", "A5", "F#6", "D7", "B7")}
+    selected = select_holdout(excluded)
+    filenames = {row["filename"] for row in selected}
+    assert not filenames & excluded
+    assert len(selected) == 33
+
+
 def test_onset_detection_is_deterministic_and_prediction_independent(tmp_path: Path) -> None:
     """The clip offset rule depends only on the source energy envelope."""
     sample_rate = 16_000
@@ -107,7 +115,13 @@ def test_manifest_uses_onset_aligned_clips_and_valid_schema(tmp_path: Path) -> N
             }
         )
 
-    write_manifest(tmp_path, records)
+    write_manifest(
+        tmp_path,
+        records,
+        "iowa-piano-2001-holdout-test",
+        "iowa-steinway-b-evan-mazunik-2001-holdout-test",
+        "test selection boundary",
+    )
 
     rows = load_manifest(tmp_path / "manifest.csv")
     assert len(rows) == 33

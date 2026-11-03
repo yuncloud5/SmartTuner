@@ -23,6 +23,15 @@ PIANO_DETECTOR_FMAX = 4400.0
 PIANO_ANALYSIS_CYCLES = 7.0
 PIANO_WINDOW_ALIGNMENT = 1024
 PIANO_MINIMUM_WINDOW_SIZE = 4096
+# 公开钢琴录音（Iowa MIS Steinway B）中 pp 力度的 256 ms 窗口原始 RMS 约
+# 5e-4–8e-4，低于吉他路径的 1e-3 门限；把钢琴路径分离到 5e-4 可恢复 pp 覆盖。
+# 安全性（2026-11-03 确定性白噪声探针，100 窗/档）：3e-4 噪声 0/100 误触发，
+# 5e-4 噪声 57/100（全部来自 YIN 而非频谱辅助）；实时路径另有稳定器过滤。
+PIANO_SILENCE_THRESHOLD = 5e-4
+# 高音区频谱辅助：YIN 差函数在 ≥1500 Hz 附近的真实周期处接近平坦（实测
+# C8 处 cmndf≈1.1），会锁到虚假低周率；频谱辅助在最强峰无显著次谐波时修正。
+PIANO_HIGH_REGISTER_FLOOR_HZ = 1500.0
+PIANO_SUBHARMONIC_GUARD_RATIO = 0.30
 
 
 def _piano_analysis_window_size(sample_rate: int) -> int:
@@ -53,6 +62,10 @@ class PianoRecognizer:
             fmax=detector_fmax,
             pitch_frame_length=self._analysis_window_size,
             pitch_center=False,
+            silence_threshold=PIANO_SILENCE_THRESHOLD,
+            high_register_assist=True,
+            high_register_floor_hz=PIANO_HIGH_REGISTER_FLOOR_HZ,
+            subharmonic_guard_ratio=PIANO_SUBHARMONIC_GUARD_RATIO,
         )
 
     @property
