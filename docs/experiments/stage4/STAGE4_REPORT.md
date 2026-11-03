@@ -9,7 +9,7 @@
 Stage 4 已建立可复现的数据下载、校验、清单、评估、原始结果、汇总表和绘图链路，但实验同时暴露了三个不能隐藏的失败：
 
 1. 锁定 CQT 在 Isolated Guitar Chords 的 144 条单演奏者/单吉他测试上达到 Macro-F1 `0.9650`，超过 `0.75` 最低门槛；同一配置在 GuitarSet 跨演奏者测试上只有 `0.6102`，因此不能宣称和弦模型已经跨演奏者泛化。
-2. 产品 YIN 在首次 33 条 Iowa 真实钢琴固定切片上准确率 `0.4848`，正确样本平均绝对音分误差 `11.30 cents`，没有达到 `95% / 10 cents` 指标。
+2. 产品 YIN 在首次 33 条 Iowa 真实钢琴固定切片上准确率 `0.4848`，正确样本平均绝对音分误差 `11.30 cents`，没有达到 `95% / 10 cents` 指标。2026-11-03 按约定把这 33 条降为开发诊断集，改用起音对齐切片协议并在未见 holdout 上重测：accuracy `0.6970`、coverage `0.8485`、正确样本 MAE `9.70 cents`——MAE 达标但准确率距 95% 仍远，pp 覆盖率（`1e-3` 门限）和高音区次谐波是主要缺口（详见 E1/E2 续）。
 3. 当前产品 STFT + 三票稳定器在已位于后端内存的稳态片段上，最佳 hop 的首次稳定 P95 仍为 `656.0 ms`，已经高于 `500 ms`；加入浏览器采集、网络和绘制后只会更长，不能声称端到端延迟通过。
 
 因此，Stage 4 的“评测设施与实测证据”完成；和弦单一外部数据源通过，钢琴真实样本、和弦跨演奏者泛化和实时 P95 仍是明确缺陷。Stage 5 可以使用已经达到最低指标的隔离和弦基线实现练习闭环，但最终论文必须并列呈现通过与失败数据，Stage 6 仍需 Chrome/Edge、麦克风、10 分钟连续运行和真实乐器端到端验收。
@@ -111,6 +111,24 @@ python Backend/scripts/summarize_stage4_piano.py --result experiments/reproduced
 结论：**失败**。固定切片的初衷是避免看预测后挑最容易的片段，但 Iowa 文件的前导空白并不统一；例如 A0 的有效起音约在 4 秒附近，固定 0.15 秒片段被静音门限拒绝。高音区还有弱力度低于 `1e-3` 门限、YIN 半频/次谐波错误，以及历史钢琴高音实际频率跨越十二平均律最近音边界等现象。以上诊断发生在首次测试结果之后，不能用后验移动切片或改门限覆盖原始独立分数。下一轮若修复，应把这 33 条降为开发诊断集，并对未查看过的文件或另一钢琴做一次新测试。
 
 处理耗时 P95 为 `1.65 ms`，但最大值 `1537.71 ms` 出现在 `iowa-Piano.ff.Eb2` 的首次实际 YIN 调用，反映库冷启动。本轮没有预热，首次调用计入统计；33 条的小样本总体 P95 恰好排除了单个冷启动，不能单独用于实时结论。
+
+### E1/E2 续：起音对齐协议与未见 holdout 重测（2026-11-03）
+
+按 2026-08 诊断的约定，原 33 条降级为开发诊断集，协议改为**起音对齐切片**（预测无关的确定性规则：10 ms 帧、峰值相对 −40 dBFS 的首个超阈帧 + 20 ms 保护），并对**从未预测过的 33 个新文件**做了一次新测试。holdout 选择规则在任何预测之前固定：每个力度取“开发集之外、按半音排序后等距的 11 个音”（pp 87 选 11、mf 86 选 11、ff 88 选 11；哈希固定下载字节）。
+
+- 新测试证据：[predictions.csv](piano-holdout-evaluation/raw/predictions.csv)、[summary.json](piano-holdout-evaluation/raw/summary.json)、[失败样本](piano-holdout-evaluation/failure_cases.csv)、[按音区](piano-holdout-evaluation/metrics_by_register.csv)、[按力度](piano-holdout-evaluation/metrics_by_dynamic.csv)、[图](piano-holdout-evaluation/piano_accuracy_by_register.png)。
+- 开发诊断证据（同一协议、已见过的 33 条，仅用于衡量协议效应）：[summary.json](piano-onset-diagnostic/raw/summary.json)。
+- 数据与脚本：`experiments/datasets/iowa-piano-2001-holdout/`（元数据三件套 + PROVENANCE 级选择边界；音频被 gitignore），`Backend/scripts/prepare_iowa_piano_holdout.py`、`prepare_iowa_piano_dev_onset_manifest.py`，测试 `Backend/tests/test_iowa_piano_holdout.py`。
+
+| 证据 | 协议 | N | accuracy | coverage | 正确样本 MAE cents |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 历史基线（2026-08，开发集） | 固定 0.15 s 切片 | 33 | 0.4848 | 0.6970 | 11.30 |
+| 开发诊断（2026-11-03，开发集） | 起音对齐 | 33 | 0.6364 | 0.8485 | 10.33 |
+| **新测试（2026-11-03，未见 holdout）** | 起音对齐 | 33 | **0.6970** | 0.8485 | **9.70** |
+
+新测试分项：ff `0.8182`（coverage 1.0）、mf `0.7273`（coverage 1.0）、pp `0.5455`（coverage 0.5455）；low `0.7273`、middle `0.9231`、high `0.3333`。10 个失败中 5 个是 pp 弱音被 `1e-3` 原始 RMS 门限拒绝，5 个是错判（3 个高音区八度/次谐波：`B7→B6`、`D7→D5`、`B7→A3`；2 个低音区边界半音：`Bb0→C1` +10.56 cents、`G1→D#1` +26.94 cents）。
+
+结论：**较历史基线显著改善但目标仍未达到**。正确样本 MAE 9.70 cents 达到 10 音分目标，但 accuracy 0.6970 距 95% 仍远，主要缺口是 pp 覆盖率（门限）与高音区次谐波。本轮在开发集上验证并**放弃**了三类候选修复，均记录在案：单窗频谱八度校正（把弱基频的低音翻倍，准确率反降）、`librosa.yin` 的 `trough_threshold` 调整（0.1–0.3 无差异，≥0.5 变差）、逐帧频谱打分选帧（修好个别 C8 但打破更多低音）。剩余缺口的下一步方向是 pYIN 式多帧时序建模或与 CREPE 等学习模型对比，而非继续调单窗阈值。
 
 ### E3/E4：24 类和弦分类与混淆矩阵
 
