@@ -1,0 +1,210 @@
+{
+  "schema_version": "smarttuner-p1-t1-prototype-v1",
+  "task": "T1 piano subharmonic guard refusal",
+  "evidence_level": "development diagnostic (already-seen files only; not an independent test)",
+  "manifest": "D:\\SmartTuner\\experiments\\datasets\\iowa-piano-2001\\manifest.csv",
+  "manifest_sha256": "b42ce7ccbf9c15644d9df384a3aba9537744a465d6e25a827c7a0ab5881f2675",
+  "dataset_root": "D:\\SmartTuner\\experiments\\datasets\\iowa-piano-2001",
+  "clip_policy": {
+    "method": "onset-aligned (-40 dBFS peak-relative 10 ms frames + 20 ms guard)",
+    "duration_seconds": 0.512,
+    "sample_rate": 16000,
+    "resample": "scipy.signal.resample_poly to 16 kHz, channel mean",
+    "preprocess_for_features": "dc removal + peak normalization (same as product assist input)"
+  },
+  "algorithm": {
+    "floor_hz": 1500.0,
+    "guard_ratio": 0.3,
+    "default_support_ratio": 0.35,
+    "default_dominance_ratio": 0.6,
+    "default_competition_ratio": 1.15
+  },
+  "environment": {
+    "python": "3.12.3",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "numpy": "1.26.4",
+    "soundfile": "0.14.0",
+    "librosa": "0.11.0",
+    "scipy": "1.13.1"
+  },
+  "results": [
+    {
+      "rule": "product_v2_binary_guard",
+      "accuracy": 0.7272727272727273,
+      "coverage": 1.0,
+      "correct": 24,
+      "recognized": 33,
+      "sample_count": 33,
+      "accuracy_by_register": {
+        "low": 0.7777777777777778,
+        "middle": 0.9166666666666666,
+        "high": 0.5
+      },
+      "changed_vs_product": []
+    },
+    {
+      "rule": "B_harmonic_support_default",
+      "accuracy": 0.7272727272727273,
+      "coverage": 1.0,
+      "correct": 24,
+      "recognized": 33,
+      "sample_count": 33,
+      "accuracy_by_register": {
+        "low": 0.7777777777777778,
+        "middle": 0.9166666666666666,
+        "high": 0.5
+      },
+      "changed_vs_product": []
+    },
+    {
+      "rule": "B2_harmonic_support_lowest_probe",
+      "accuracy": 0.7272727272727273,
+      "coverage": 1.0,
+      "correct": 24,
+      "recognized": 33,
+      "sample_count": 33,
+      "accuracy_by_register": {
+        "low": 0.7777777777777778,
+        "middle": 0.9166666666666666,
+        "high": 0.5
+      },
+      "changed_vs_product": []
+    },
+    {
+      "rule": "C_harmonic_sum",
+      "accuracy": 0.7575757575757576,
+      "coverage": 1.0,
+      "correct": 25,
+      "recognized": 33,
+      "sample_count": 33,
+      "accuracy_by_register": {
+        "low": 0.7777777777777778,
+        "middle": 0.9166666666666666,
+        "high": 0.5833333333333334
+      },
+      "changed_vs_product": [
+        {
+          "sample_id": "iowa-Piano.pp.Bb6",
+          "product_midi": 51,
+          "candidate_midi": 94,
+          "product_correct": false,
+          "candidate_correct": true
+        }
+      ]
+    },
+    {
+      "rule": "B_support_0.25_dominance_0.50",
+      "accuracy": 0.7272727272727273,
+      "coverage": 1.0,
+      "correct": 24,
+      "recognized": 33,
+      "sample_count": 33,
+      "accuracy_by_register": {
+        "low": 0.7777777777777778,
+        "middle": 0.9166666666666666,
+        "high": 0.5
+      },
+      "changed_vs_product": []
+    },
+    {
+      "rule": "B_support_0.25_dominance_0.80",
+      "accuracy": 0.7272727272727273,
+      "coverage": 1.0,
+      "correct": 24,
+      "recognized": 33,
+      "sample_count": 33,
+      "accuracy_by_register": {
+        "low": 0.7777777777777778,
+        "middle": 0.9166666666666666,
+        "high": 0.5
+      },
+      "changed_vs_product": []
+    },
+    {
+      "rule": "B_support_0.50_dominance_0.50",
+      "accuracy": 0.7272727272727273,
+      "coverage": 1.0,
+      "correct": 24,
+      "recognized": 33,
+      "sample_count": 33,
+      "accuracy_by_register": {
+        "low": 0.7777777777777778,
+        "middle": 0.9166666666666666,
+        "high": 0.5
+      },
+      "changed_vs_product": []
+    },
+    {
+      "rule": "B_support_0.50_dominance_0.80",
+      "accuracy": 0.7272727272727273,
+      "coverage": 1.0,
+      "correct": 24,
+      "recognized": 33,
+      "sample_count": 33,
+      "accuracy_by_register": {
+        "low": 0.7777777777777778,
+        "middle": 0.9166666666666666,
+        "high": 0.5
+      },
+      "changed_vs_product": []
+    }
+  ],
+  "noise_false_positives_out_of": 50,
+  "noise_probe": {
+    "product_v2_binary_guard": {
+      "rms_3e-04": 0,
+      "rms_5e-04": 21,
+      "rms_1e-03": 50
+    },
+    "B_harmonic_support_default": {
+      "rms_3e-04": 0,
+      "rms_5e-04": 21,
+      "rms_1e-03": 50
+    },
+    "B2_harmonic_support_lowest_probe": {
+      "rms_3e-04": 0,
+      "rms_5e-04": 21,
+      "rms_1e-03": 50
+    },
+    "C_harmonic_sum": {
+      "rms_3e-04": 0,
+      "rms_5e-04": 21,
+      "rms_1e-03": 50
+    }
+  },
+  "synthetic_counterexamples": {
+    "product_v2_binary_guard": {
+      "lower_f0_1000_with_2nd_harmonic": 0.0,
+      "lower_f0_900_with_3rd_harmonic": 0.0,
+      "true_f0_3729_with_isolated_subharmonic": 0.0,
+      "pure_high_tone_3000": 3000.0
+    },
+    "B_harmonic_support_default": {
+      "lower_f0_1000_with_2nd_harmonic": 0.0,
+      "lower_f0_900_with_3rd_harmonic": 0.0,
+      "true_f0_3729_with_isolated_subharmonic": 3728.95,
+      "pure_high_tone_3000": 3000.0
+    },
+    "B2_harmonic_support_lowest_probe": {
+      "lower_f0_1000_with_2nd_harmonic": 0.0,
+      "lower_f0_900_with_3rd_harmonic": 0.0,
+      "true_f0_3729_with_isolated_subharmonic": 3728.95,
+      "pure_high_tone_3000": 3000.0
+    },
+    "C_harmonic_sum": {
+      "lower_f0_1000_with_2nd_harmonic": 0.0,
+      "lower_f0_900_with_3rd_harmonic": 2700.05,
+      "true_f0_3729_with_isolated_subharmonic": 3728.95,
+      "pure_high_tone_3000": 3000.0
+    }
+  },
+  "counterexample_expectations": {
+    "lower_f0_1000_with_2nd_harmonic": "0.0 (P is a harmonic, not f0)",
+    "lower_f0_900_with_3rd_harmonic": "0.0 (P is a harmonic, not f0)",
+    "true_f0_3729_with_isolated_subharmonic": "near 3729 (assist should fire)",
+    "pure_high_tone_3000": "near 3000 (unchanged product behavior)"
+  },
+  "guard_refusal_samples": [
+    "iowa-Piano.pp.Bb6"
+  ]
+}
