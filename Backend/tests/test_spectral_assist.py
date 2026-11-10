@@ -119,3 +119,47 @@ def test_guitar_tuner_defaults_unchanged() -> None:
     quiet_rms = float(np.sqrt(np.mean(quiet.astype(np.float64) ** 2)))
     assert 5e-4 <= quiet_rms < 1e-3
     assert tuner.get_note_info(quiet) is None
+
+
+def test_assist_declines_lower_f0_with_strong_second_harmonic() -> None:
+    """T1 guardrail: a 2000 Hz peak must not become f0 when 1000 Hz is real."""
+    t = np.arange(4096, dtype=np.float64) / 16000
+    signal = (
+        0.35 * np.sin(2 * np.pi * 1000.0 * t)
+        + 1.0 * np.sin(2 * np.pi * 2000.0 * t)
+        + 0.30 * np.sin(2 * np.pi * 3000.0 * t)
+        + 0.12 * np.sin(2 * np.pi * 4000.0 * t)
+    )
+    assert high_register_f0(signal.astype(np.float32), 16000, fmin=27.5, fmax=4400.0) == 0.0
+
+
+def test_assist_declines_lower_f0_with_strong_third_harmonic() -> None:
+    """T1 guardrail: the harmonic-sum prototype failed this case at 2700 Hz.
+
+    Any future replacement of the binary guard must still decline here;
+    accepting 2700 Hz would trade true low notes for a high-register gain.
+    """
+    t = np.arange(4096, dtype=np.float64) / 16000
+    signal = (
+        0.35 * np.sin(2 * np.pi * 900.0 * t)
+        + 0.20 * np.sin(2 * np.pi * 1800.0 * t)
+        + 1.0 * np.sin(2 * np.pi * 2700.0 * t)
+    )
+    assert high_register_f0(signal.astype(np.float32), 16000, fmin=27.5, fmax=4400.0) == 0.0
+
+
+def test_assist_still_declines_isolated_subharmonic_resonance() -> None:
+    """Known unresolved T1 gap, recorded as current behaviour (not a target).
+
+    A real 3729 Hz f0 plus an isolated 1864 Hz resonance is declined by the
+    binary guard.  The T1 prototype found no single-window rule that fixes
+    this without breaking the two guardrails above; see
+    docs/experiments/stage4/piano-subharmonic-guard-prototype/README.md.
+    """
+    t = np.arange(4096, dtype=np.float64) / 16000
+    signal = (
+        0.35 * np.sin(2 * np.pi * 1864.5 * t)
+        + 1.0 * np.sin(2 * np.pi * 3729.0 * t)
+        + 0.15 * np.sin(2 * np.pi * 7458.0 * t)
+    )
+    assert high_register_f0(signal.astype(np.float32), 16000, fmin=27.5, fmax=4400.0) == 0.0
