@@ -1,5 +1,33 @@
 # SmartTuner 项目进度、实施记录与路线图
 
+## 最新固化快照（2026-11-10）：按 P1 计划执行 T1，钢琴次谐波守卫方向证伪
+
+把 `docs/plans/P1_QUALITY_IMPLEMENTATION_PLAN.md` 纳入版本库（此前是未跟踪文件），
+并按其第 6 节单任务协议在 `codex/piano-subharmonic-guard` 上执行 T1：
+
+1. 新增 `Backend/scripts/prototype_subharmonic_guard.py`：不改产品代码，把候选判据临时注入
+   `app.pitch.pitch_detector.high_register_f0`，在冻结的 33 文件开发诊断集（起音对齐重切）上
+   做基线复现与 A/B，附确定性合成反例与白噪声误触发探针。
+2. 基线（开发诊断集）：产品 v2 `accuracy 0.7273 / coverage 1.0000 / 高音区 0.5000`。
+   33 个文件里真正触发次谐波守卫的**只有 1 个**（`iowa-Piano.pp.Bb6`），且开发集不含
+   A#7/Bb7 家族；holdout v2 的 3 个 Bb7 失败无法在合规开发数据上复现。
+3. 三个候选都不满足产品化门槛：保守的谐波支撑豁免（B/B2 及 4 组阈值扫描）改变 0 个预测；
+   加权谐波和（C）虽把 pp.Bb6 修对（`0.7273→0.7576`），却在合成反例「真 f0=900 Hz +
+   强三次谐波」上返回 `2700.1 Hz`，把谐波误当基频，牺牲拒识能力。
+4. 结论：**产品代码零改动**，按 T1 验收走证伪路径，不做 holdout v2 A/B（避免把已查看
+   holdout 变成又一次调参）。证据在
+   `docs/experiments/stage4/piano-subharmonic-guard-prototype/`
+   （`features.csv` / `report.json` / `ab_summary.md` / `README.md` 证伪报告）。
+5. `Backend/tests/test_spectral_assist.py` 新增 3 个护栏测试（两个真低 f0 谐波必须拒绝、
+   一个记录当前已知缺口），防止未来候选重蹈 C 的错误。
+
+本轮新鲜验证：后端 `648 passed, 2 warnings`（Python 3.11.15，前置需清小写代理变量并恢复
+根 `.venv`）；前端按 lock 重新 `npm ci`（Vitest 4.1.12 / Vite 8.3.5 / audit 0）后
+`18` 文件 `146` 项通过、类型检查、生产构建与 12 项资源预算通过。证据层级仅为自动测试 +
+开发诊断 + 合成信号，Stage 6 仍为 `IN PROGRESS`。本机环境处置（纯本地，不入提交）：
+恢复完整 `node_modules` 时发现旧树为升级前版本，已移入 `.worktrees/nm-old-20261110/` 后
+按 lock 重装；根 `.venv` 以 junction 指向 phase0 的 Python 3.11 虚拟环境。
+
 ## 最新固化快照（2026-11-03 晚间）：钢琴产品改动 v2——门限 + 高音区频谱辅助，新 holdout A/B 获胜
 
 在开发诊断集上完成两项钢琴专用产品改动（吉他路径零改动），并在**第三个未见 holdout** 上与 v1 做 A/B：
@@ -335,6 +363,7 @@ REST 接口承担单次分析，WebSocket 承担实时音频流。评测、数�
 | 2026-11-01 | 阶段成果合回主干：fast-forward `1097a9b..00fd7a8`；合并前三项修复（EOF 清理 `7287959`、依赖审计 `c7a4be6`、测试 stderr `00fd7a8`） | `main` 含完整功能线；完整 Stage 6 门禁 [PASS]（后端 627、前端 146、audit 0、soak 1877 轮 0 错误）；推送与真实设备验收仍待办。 |
 | 2026-11-03 | 钢琴准确率攻关：起音对齐协议 + 未见 holdout 重测（唯一一次新测试） | 开发诊断 0.4848→0.6364；holdout `0.6970`/coverage `0.8485`/MAE `9.70`；目标仍未达，缺口定位为 pp 门限与高音次谐波。 |
 | 2026-11-03 晚间 | 钢琴产品 v2：专用门限 5e-4 + 高音区频谱辅助；第三个未见 holdout 上 A/B | v1 `0.6364`/cov `0.9091` → v2 `0.6970`/cov `0.9697`；高音区 `0.2222`→`0.4444`；+6.1 点；剩余缺口为边界半音与守卫拒触发次谐波。 |
+| 2026-11-10 | P1 计划入库并执行 T1（钢琴次谐波守卫） | 原型 + 开发诊断 + 合成反例证伪；产品零改动；后端 648 passed、前端 146 项通过；证据见 `docs/experiments/stage4/piano-subharmonic-guard-prototype/`。 |
 
 ## 10. 文档同步规则
 
@@ -349,5 +378,8 @@ REST 接口承担单次分析，WebSocket 承担实时音频流。评测、数�
 1. **推送 `main` 到 `origin`**（70+ 个提交，含全部阶段成果与钢琴重测）。本地从未推送是当前最大风险；这是外部状态变更，需用户确认后执行，建议先 `git bundle create` 做一份本地全量备份再推。
 2. **真实设备集中验收**（Stage 6 停留在 `IN PROGRESS` 的唯一原因）：Chrome/Edge + 真实乐器按表单执行；无乐器时只能继续模拟实验，不能把 Stage 6 改判 `PASS`。
 3. **P1 研究质量缺口**：
-   - 钢琴：pp 门限已落地（5e-4，holdout v2 上 pp 覆盖率 0.727→0.909）；下一枪是次谐波守卫拒触发的情形（需要能解释“峰值在但次谐波也在”的和声模型）与低/中音区边界半音的稳健判决；单窗阈值类修复已证伪。
+   - 钢琴：pp 门限已落地（5e-4，holdout v2 上 pp 覆盖率 0.727→0.909）；T1「次谐波守卫拒触发」
+     已于 2026-11-10 证伪——单窗谐波支撑豁免在开发集零收益，加权谐波和牺牲拒识能力
+     （证据见 `docs/experiments/stage4/piano-subharmonic-guard-prototype/`）。下一枪改为
+     T2 低/中音区边界半音判决与 T3 多帧时序；若要继续攻 A#7/Bb7，需先建立全新的未见高音样本集。
    - 和弦：Guitar-TECHS P1 holdout 元数据已备，需先定义和弦分段策略（MIDI 逐弦 note-on，上游声明 ≤100 ms 失配）才能生成 schema 合法 manifest，再只做一次新测试。

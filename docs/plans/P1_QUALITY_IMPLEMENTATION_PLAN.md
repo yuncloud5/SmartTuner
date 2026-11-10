@@ -14,6 +14,7 @@
   钢琴单音准确率、和弦跨演奏者泛化、实时稳定延迟，以及少量工程收敛项。
 - 使用方式：一次认领一个任务（Task）；按第 6 节执行协议建分支、写代码、跑验证、按第 8 节模板汇报。
   T1/T2 串行，T4→T5 有先后依赖，其余可并行（见第 4 节依赖表）。
+- 任务状态以第 5 节各任务详述开头的"状态"行与第 2.1 节已证伪清单为准；已证伪方向不要重做。
 - 每个任务的"验收"是硬门槛：不满足就不要宣称完成，也不要合并。
 
 ## 2. 当前基线（2026-11-10）
@@ -37,7 +38,11 @@
 钢琴 holdout v2 剩余失败清单（A/B 已量化）：4 个低/中音区边界半音（历史钢琴走音）、
 3 个 A#7/Bb7 家族（次谐波守卫拒触发）、2 个次谐波、1 个 pp 拒绝。
 **已证伪、禁止重做**：单窗频谱八度校正（`Backend/scripts/prototype_spectral_f0.py`）、
-`trough_threshold` 调整（`prototype_trough_threshold.py`）、逐帧选帧（`prototype_frame_selection.py`）。
+`trough_threshold` 调整（`prototype_trough_threshold.py`）、逐帧选帧（`prototype_frame_selection.py`）；
+以及 2026-11-10 T1 新增的三个方向（见 `docs/experiments/stage4/piano-subharmonic-guard-prototype/README.md`）：
+单窗谐波支撑豁免（开发集改变 0 个预测）、加权谐波和竞争（在「真 f0=900 Hz + 强三次谐波」
+合成反例上把 2700 Hz 谐波误判为基频）、单窗谱峰网格归属（Nyquist 截断下 f0=P 与 f0=P/3
+网格重叠，无法只凭单窗频谱区分）。
 
 ### 2.2 关键文件地图
 
@@ -146,7 +151,7 @@ docs/plans/                             # 阶段实施计划（本文件所在�
 | ID | 任务 | 优先级 | 依赖 | 主要改动 | 类型 |
 | --- | --- | --- | --- | --- | --- |
 | T0 | 推送 main 到 origin（先本地 bundle 备份） | P0 | 用户确认 | 无代码 | 运维（用户门控） |
-| T1 | 钢琴次谐波守卫拒触发（A#7/Bb7 家族） | P1 | 无 | `app/pitch/*`、`app/piano/recognizer.py` | 算法+产品 |
+| T1 | 钢琴次谐波守卫拒触发（A#7/Bb7 家族）**已证伪 2026-11-10** | P1 | 无 | 原型 + 证伪报告（产品零改动） | 研究原型 |
 | T2 | 钢琴低/中音区边界半音稳健判决 | P1 | 与 T1 串行 | `app/piano/recognizer.py` | 算法+产品 |
 | T3 | pYIN 式多帧时序原型（大方向，允许证伪） | P2 | T1/T2 结论 | 新 prototype 脚本 | 研究原型 |
 | T4 | Guitar-TECHS P1 和弦分段策略 + 合法 manifest | P1 | 无 | 新 `prepare_guitar_techs_manifest.py` + 测试 | 数据工程 |
@@ -154,7 +159,7 @@ docs/plans/                             # 阶段实施计划（本文件所在�
 | T6 | 首次 stable 延迟 656→500 ms + 浏览器→paint 统一指标 | P1 | 无 | `app/realtime/chord_stabilizer.py`、前端打点 | 算法+前端 |
 | T7 | 工程收敛（sample_rate 防护 / CORS·WSS / 健康检查 / schema 守卫） | P2 | 无 | `app/main.py`、`app/api/*`、`Frontend/src/config` | 工程 |
 
-并行建议：T1→T2 串行（同改 recognizer，一个分支两个提交或先后合入）；T4 与 T1/T6 可并行；
+并行建议：T1 已证伪且产品零改动，T2 可直接开始（仍按 6 节协议建自己的分支）；T4 与 T2/T6 可并行；
 T5 开发集部分可立即开始，最终 holdout 新测试等 T4；T7 任意时间；T0 随时可做但需用户点头。
 
 ## 5. 任务详述
@@ -168,6 +173,12 @@ T5 开发集部分可立即开始，最终 holdout 新测试等 T4；T7 任意�
 - 禁止：未获确认不得推送；不得跳过 bundle 备份。
 
 ### T1：钢琴次谐波守卫拒触发（A#7/Bb7 家族）
+
+> **状态：已证伪（2026-11-10，分支 `codex/piano-subharmonic-guard`）。**
+> 开发诊断集只有 1 个守卫拒触发样本且不含 A#7/Bb7 家族；保守判据零收益，
+> 唯一有收益的判据在合成反例上牺牲拒识。按验收条款提交证伪报告、产品零改动，
+> 不做 holdout v2 A/B。完整证据与复现命令见
+> `docs/experiments/stage4/piano-subharmonic-guard-prototype/README.md`。**不要重做本任务。**
 
 - 背景：holdout v2 的 3 个 A#7/Bb7 失败特征是"周期峰在（CMNDF 有明确谷）但次谐波能量也在"，
   当前 subharmonic guard 拒绝触发。需要能同时解释"基频峰"与"次谐波能量"的判据。
@@ -306,8 +317,9 @@ T5 开发集部分可立即开始，最终 holdout 新测试等 T4；T7 任意�
 
 ## 9. 完成定义（整个计划收口）
 
-- T1/T2 或 T3 至少一条路线让钢琴 holdout accuracy 相对 `0.6970` 有可复现提升，且失败清单缩短；
-  若全部证伪，提交证伪报告并更新论文"已知问题"。
+- T1 已于 2026-11-10 证伪并入库证伪报告；剩余 T2/T3 至少一条路线让钢琴 holdout accuracy
+  相对 `0.6970` 有可复现提升，且失败清单缩短；若全部证伪，更新论文"已知问题"。
+  继续攻 A#7/Bb7 前需按 3.3 节建立全新的、预测前固定选择规则的未见高音样本集。
 - T4+T5 产出 Guitar-TECHS holdout 上的一次正式 Macro-F1 结果（无论通过与否都保留）。
 - T6 后端 P95 < 500 ms 且拒识不降；统一端到端指标脚本可复现。
 - T7 项全部有测试与文档。
