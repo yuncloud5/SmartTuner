@@ -1,0 +1,11 @@
+sample_id,register,expected_label,expected_midi,predicted_label,predicted_midi,reconstructed_f0_hz,cents_to_expected,within_semitone_decision_boundary,error_family
+iowa-holdout-Piano.ff.B0,low,B0,23,C1,24,32.9,110.26,False,semitone_boundary
+iowa-holdout-Piano.pp.C1,low,C1,24,B0,23,31.1,-86.85,False,semitone_boundary
+iowa-holdout-Piano.pp.C3,middle,C3,48,C2,36,64.4,-1226.81,False,octave
+iowa-holdout-Piano.pp.E4,middle,E4,64,,,,,,rejected
+iowa-holdout-Piano.pp.Bb5,middle,A#5,82,A#4,70,469.801,-1186.55,False,octave
+iowa-holdout-Piano.pp.F6,high,F6,89,A#4,70,469.899,-1886.18,False,subharmonic_or_far
+iowa-holdout-Piano.mf.Gb6,high,F#6,90,B4,71,496.4,-1891.2,False,subharmonic_or_far
+iowa-holdout-Piano.ff.Bb7,high,A#7,106,B7,107,3852.496,56.26,True,semitone_boundary
+iowa-holdout-Piano.mf.Bb7,high,A#7,106,G#3,56,213.1,-4955.17,False,subharmonic_or_far
+iowa-holdout-Piano.pp.Bb7,high,A#7,106,G4,67,383.0,-3940.19,False,subharmonic_or_far

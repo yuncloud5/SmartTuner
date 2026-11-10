@@ -1,0 +1,1933 @@
+{
+  "schema_version": "smarttuner-p1-t2-prototype-v1",
+  "task": "T2 piano low/middle semitone boundary decision",
+  "evidence_level": "development diagnostic (already-seen files only; not an independent test)",
+  "manifest": "D:\\SmartTuner\\experiments\\datasets\\iowa-piano-2001\\manifest.csv",
+  "manifest_sha256": "b42ce7ccbf9c15644d9df384a3aba9537744a465d6e25a827c7a0ab5881f2675",
+  "dataset_root": "D:\\SmartTuner\\experiments\\datasets\\iowa-piano-2001",
+  "clip_policy": {
+    "method": "onset-aligned (-40 dBFS peak-relative 10 ms frames + 20 ms guard)",
+    "duration_seconds": 0.512,
+    "sample_rate": 16000,
+    "resample": "scipy.signal.resample_poly, channel mean"
+  },
+  "environment": {
+    "python": "3.12.3",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "numpy": "1.26.4",
+    "soundfile": "0.14.0",
+    "scipy": "1.13.1"
+  },
+  "rule_space": {
+    "global_bias_cents": [
+      -30,
+      -25,
+      -20,
+      -15,
+      -12,
+      -10,
+      -5,
+      5,
+      10,
+      12,
+      15,
+      20,
+      25,
+      30
+    ],
+    "boundary_bands_cents": [
+      10.0,
+      20.0,
+      30.0
+    ],
+    "boundary_bias_cents": [
+      -30,
+      -20,
+      -12,
+      12,
+      20,
+      30
+    ],
+    "note": "A Gaussian cents-likelihood with a shifted mean is the same global bias; no separate rule is needed. A positive bias shifts f0 down by that many cents before rounding."
+  },
+  "development_baseline": {
+    "accuracy": 0.7272727272727273,
+    "coverage": 1.0,
+    "correct_sample_count": 24,
+    "cents_to_nearest_on_correct_samples": {
+      "count": 24,
+      "mean": 12.01558144417541,
+      "median": 9.553140017325624,
+      "min": 3.560990043440197,
+      "max": 43.087488379559076
+    },
+    "error_family_counts": {
+      "correct": 24,
+      "semitone_boundary": 3,
+      "octave": 0,
+      "subharmonic_or_far": 6,
+      "other": 0,
+      "rejected": 0
+    },
+    "boundary_subset_count": 12,
+    "boundary_subset_accuracy": 0.4166666666666667
+  },
+  "holdout_distance_diagnosis": {
+    "source_csv": "D:\\SmartTuner\\docs\\experiments\\stage4\\piano-holdout-v2-v2\\raw\\predictions.csv",
+    "source_sha256": "75f0c17d0fe4e426e469bd949013911a69c47fe4ee8b63269531b8dd8915e85c",
+    "policy": "CSV only: f0 reconstructed from published predicted_midi and cents_error. No holdout audio read, no prediction repeated, no rule selected from these numbers.",
+    "low_middle_failure_count": 5,
+    "low_middle_failures_within_65_cents_of_expected_key": 0,
+    "low_middle_failures": [
+      {
+        "sample_id": "iowa-holdout-Piano.ff.B0",
+        "register": "low",
+        "expected_label": "B0",
+        "expected_midi": 23,
+        "predicted_label": "C1",
+        "predicted_midi": "24",
+        "reconstructed_f0_hz": 32.9,
+        "cents_to_expected": 110.26,
+        "within_semitone_decision_boundary": false,
+        "error_family": "semitone_boundary"
+      },
+      {
+        "sample_id": "iowa-holdout-Piano.pp.C1",
+        "register": "low",
+        "expected_label": "C1",
+        "expected_midi": 24,
+        "predicted_label": "B0",
+        "predicted_midi": "23",
+        "reconstructed_f0_hz": 31.1,
+        "cents_to_expected": -86.85,
+        "within_semitone_decision_boundary": false,
+        "error_family": "semitone_boundary"
+      },
+      {
+        "sample_id": "iowa-holdout-Piano.pp.C3",
+        "register": "middle",
+        "expected_label": "C3",
+        "expected_midi": 48,
+        "predicted_label": "C2",
+        "predicted_midi": "36",
+        "reconstructed_f0_hz": 64.4,
+        "cents_to_expected": -1226.81,
+        "within_semitone_decision_boundary": false,
+        "error_family": "octave"
+      },
+      {
+        "sample_id": "iowa-holdout-Piano.pp.E4",
+        "register": "middle",
+        "expected_label": "E4",
+        "expected_midi": 64,
+        "predicted_label": "",
+        "predicted_midi": "",
+        "reconstructed_f0_hz": null,
+        "cents_to_expected": null,
+        "within_semitone_decision_boundary": null,
+        "error_family": "rejected"
+      },
+      {
+        "sample_id": "iowa-holdout-Piano.pp.Bb5",
+        "register": "middle",
+        "expected_label": "A#5",
+        "expected_midi": 82,
+        "predicted_label": "A#4",
+        "predicted_midi": "70",
+        "reconstructed_f0_hz": 469.801,
+        "cents_to_expected": -1186.55,
+        "within_semitone_decision_boundary": false,
+        "error_family": "octave"
+      }
+    ]
+  },
+  "results": [
+    {
+      "rule": "product_round",
+      "accuracy": 0.7272727272727273,
+      "coverage": 1.0,
+      "correct": 24,
+      "recognized": 33,
+      "sample_count": 33,
+      "boundary_subset_count": 12,
+      "boundary_subset_accuracy": 0.4166666666666667,
+      "accuracy_by_register": {
+        "low": 0.7777777777777778,
+        "middle": 0.9166666666666666,
+        "high": 0.5
+      },
+      "error_family_counts": {
+        "correct": 24,
+        "semitone_boundary": 3,
+        "octave": 0,
+        "subharmonic_or_far": 6,
+        "other": 0,
+        "rejected": 0
+      },
+      "changed_vs_product": [],
+      "new_fixture_failures": [],
+      "coverage_regression": false
+    },
+    {
+      "rule": "global_bias_-30c",
+      "accuracy": 0.696969696969697,
+      "coverage": 0.9696969696969697,
+      "correct": 23,
+      "recognized": 32,
+      "sample_count": 33,
+      "boundary_subset_count": 12,
+      "boundary_subset_accuracy": 0.3333333333333333,
+      "accuracy_by_register": {
+        "low": 0.6666666666666666,
+        "middle": 0.9166666666666666,
+        "high": 0.5
+      },
+      "error_family_counts": {
+        "correct": 23,
+        "semitone_boundary": 3,
+        "octave": 0,
+        "subharmonic_or_far": 6,
+        "other": 0,
+        "rejected": 1
+      },
+      "changed_vs_product": [
+        {
+          "sample_id": "iowa-Piano.ff.Gb1",
+          "product_midi": 30,
+          "candidate_midi": 31,
+          "product_correct": true,
+          "candidate_correct": false
+        },
+        {
+          "sample_id": "iowa-Piano.ff.Gb7",
+          "product_midi": 102,
+          "candidate_midi": 103,
+          "product_correct": true,
+          "candidate_correct": false
+        },
+        {
+          "sample_id": "iowa-Piano.ff.C8",
+          "product_midi": 108,
+          "candidate_midi": null,
+          "product_correct": true,
+          "candidate_correct": false
+        },
+        {
+          "sample_id": "iowa-Piano.mf.Ab7",
+          "product_midi": 103,
+          "candidate_midi": 104,
+          "product_correct": false,
+          "candidate_correct": true
+        },
+        {
+          "sample_id": "iowa-Piano.mf.C8",
+          "product_midi": 107,
+          "candidate_midi": 108,
+          "product_correct": false,
+          "candidate_correct": true
+        },
+        {
+          "sample_id": "iowa-Piano.pp.Db6",
+          "product_midi": 51,
+          "candidate_midi": 52,
+          "product_correct": false,
+          "candidate_correct": false
+        }
+      ],
+      "new_fixture_failures": [
+        "detuned_A4_+30c"
+      ],
+      "coverage_regression": true
+    },
+    {
+      "rule": "global_bias_-25c",
+      "accuracy": 0.7575757575757576,
+      "coverage": 0.9696969696969697,
+      "correct": 25,
+      "recognized": 32,
+      "sample_count": 33,
+      "boundary_subset_count": 12,
+      "boundary_subset_accuracy": 0.5,
+      "accuracy_by_register": {
+        "low": 0.7777777777777778,
+        "middle": 0.9166666666666666,
+        "high": 0.5833333333333334
+      },
+      "error_family_counts": {
+        "correct": 25,
+        "semitone_boundary": 1,
+        "octave": 0,
+        "subharmonic_or_far": 6,
+        "other": 0,
+        "rejected": 1
+      },
+      "changed_vs_product": [
+        {
+          "sample_id": "iowa-Piano.ff.C8",
+          "product_midi": 108,
+          "candidate_midi": null,
+          "product_correct": true,
+          "candidate_correct": false
+        },
+        {
+          "sample_id": "iowa-Piano.mf.Ab7",
+          "product_midi": 103,
+          "candidate_midi": 104,
+          "product_correct": false,
+          "candidate_correct": true
+        },
+        {
+          "sample_id": "iowa-Piano.mf.C8",
+          "product_midi": 107,
+          "candidate_midi": 108,
+          "product_correct": false,
+          "candidate_correct": true
+        },
+        {
+          "sample_id": "iowa-Piano.pp.Db6",
+          "product_midi": 51,
+          "candidate_midi": 52,
+          "product_correct": false,
+          "candidate_correct": false
+        }
+      ],
+      "new_fixture_failures": [
+        "detuned_A4_+30c"
+      ],
+      "coverage_regression": true
+    },
+    {
+      "rule": "global_bias_-20c",
+      "accuracy": 0.7575757575757576,
+      "coverage": 0.9696969696969697,
+      "correct": 25,
+      "recognized": 32,
+      "sample_count": 33,
+      "boundary_subset_count": 12,
+      "boundary_subset_accuracy": 0.5,
+      "accuracy_by_register": {
+        "low": 0.7777777777777778,
+        "middle": 0.9166666666666666,
+        "high": 0.5833333333333334
+      },
+      "error_family_counts": {
+        "correct": 25,
+        "semitone_boundary": 1,
+        "octave": 0,
+        "subharmonic_or_far": 6,
+        "other": 0,
+        "rejected": 1
+      },
+      "changed_vs_product": [
+        {
+          "sample_id": "iowa-Piano.ff.C8",
+          "product_midi": 108,
+          "candidate_midi": null,
+          "product_correct": true,
+          "candidate_correct": false
+        },
+        {
+          "sample_id": "iowa-Piano.mf.Ab7",
+          "product_midi": 103,
+          "candidate_midi": 104,
+          "product_correct": false,
+          "candidate_correct": true
+        },
+        {
+          "sample_id": "iowa-Piano.mf.C8",
+          "product_midi": 107,
+          "candidate_midi": 108,
+          "product_correct": false,
+          "candidate_correct": true
+        },
+        {
+          "sample_id": "iowa-Piano.pp.Db6",
+          "product_midi": 51,
+          "candidate_midi": 52,
+          "product_correct": false,
+          "candidate_correct": false
+        }
+      ],
+      "new_fixture_failures": [
+        "detuned_A4_+30c"
+      ],
+      "coverage_regression": true
+    },
+    {
+      "rule": "global_bias_-15c",
+      "accuracy": 0.7272727272727273,
+      "coverage": 0.9696969696969697,
+      "correct": 24,
+      "recognized": 32,
+      "sample_count": 33,
+      "boundary_subset_count": 12,
+      "boundary_subset_accuracy": 0.4166666666666667,
+      "accuracy_by_register": {
+        "low": 0.7777777777777778,
+        "middle": 0.9166666666666666,
+        "high": 0.5
+      },
+      "error_family_counts": {
+        "correct": 24,
+        "semitone_boundary": 2,
+        "octave": 0,
+        "subharmonic_or_far": 6,
+        "other": 0,
+        "rejected": 1
+      },
+      "changed_vs_product": [
+        {
+          "sample_id": "iowa-Piano.ff.C8",
+          "product_midi": 108,
+          "candidate_midi": null,
+          "product_correct": true,
+          "candidate_correct": false
+        },
+        {
+          "sample_id": "iowa-Piano.mf.C8",
+          "product_midi": 107,
+          "candidate_midi": 108,
+          "product_correct": false,
+          "candidate_correct": true
+        },
+        {
+          "sample_id": "iowa-Piano.pp.Db6",
+          "product_midi": 51,
+          "candidate_midi": 52,
+          "product_correct": false,
+          "candidate_correct": false
+        }
+      ],
+      "new_fixture_failures": [],
+      "coverage_regression": true
+    },
+    {
+      "rule": "global_bias_-12c",
+      "accuracy": 0.7272727272727273,
+      "coverage": 0.9696969696969697,
+      "correct": 24,
+      "recognized": 32,
+      "sample_count": 33,
+      "boundary_subset_count": 12,
+      "boundary_subset_accuracy": 0.4166666666666667,
+      "accuracy_by_register": {
+        "low": 0.7777777777777778,
+        "middle": 0.9166666666666666,
+        "high": 0.5
+      },
+      "error_family_counts": {
+        "correct": 24,
+        "semitone_boundary": 2,
+        "octave": 0,
+        "subharmonic_or_far": 6,
+        "other": 0,
+        "rejected": 1
+      },
+      "changed_vs_product": [
+        {
+          "sample_id": "iowa-Piano.ff.C8",
+          "product_midi": 108,
+          "candidate_midi": null,
+          "product_correct": true,
+          "candidate_correct": false
+        },
+        {
+          "sample_id": "iowa-Piano.mf.C8",
+          "product_midi": 107,
+          "candidate_midi": 108,
+          "product_correct": false,
+          "candidate_correct": true
+        },
+        {
+          "sample_id": "iowa-Piano.pp.Db6",
+          "product_midi": 51,
+          "candidate_midi": 52,
+          "product_correct": false,
+          "candidate_correct": false
+        }
+      ],
+      "new_fixture_failures": [],
+      "coverage_regression": true
+    },
+    {
+      "rule": "global_bias_-10c",
+      "accuracy": 0.7272727272727273,
+      "coverage": 0.9696969696969697,
+      "correct": 24,
+      "recognized": 32,
+      "sample_count": 33,
+      "boundary_subset_count": 12,
+      "boundary_subset_accuracy": 0.4166666666666667,
+      "accuracy_by_register": {
+        "low": 0.7777777777777778,
+        "middle": 0.9166666666666666,
+        "high": 0.5
+      },
+      "error_family_counts": {
+        "correct": 24,
+        "semitone_boundary": 2,
+        "octave": 0,
+        "subharmonic_or_far": 6,
+        "other": 0,
+        "rejected": 1
+      },
+      "changed_vs_product": [
+        {
+          "sample_id": "iowa-Piano.ff.C8",
+          "product_midi": 108,
+          "candidate_midi": null,
+          "product_correct": true,
+          "candidate_correct": false
+        },
+        {
+          "sample_id": "iowa-Piano.mf.C8",
+          "product_midi": 107,
+          "candidate_midi": 108,
+          "product_correct": false,
+          "candidate_correct": true
+        },
+        {
+          "sample_id": "iowa-Piano.pp.Db6",
+          "product_midi": 51,
+          "candidate_midi": 52,
+          "product_correct": false,
+          "candidate_correct": false
+        }
+      ],
+      "new_fixture_failures": [],
+      "coverage_regression": true
+    },
+    {
+      "rule": "global_bias_-5c",
+      "accuracy": 0.7272727272727273,
+      "coverage": 1.0,
+      "correct": 24,
+      "recognized": 33,
+      "sample_count": 33,
+      "boundary_subset_count": 12,
+      "boundary_subset_accuracy": 0.4166666666666667,
+      "accuracy_by_register": {
+        "low": 0.7777777777777778,
+        "middle": 0.9166666666666666,
+        "high": 0.5
+      },
+      "error_family_counts": {
+        "correct": 24,
+        "semitone_boundary": 3,
+        "octave": 0,
+        "subharmonic_or_far": 6,
+        "other": 0,
+        "rejected": 0
+      },
+      "changed_vs_product": [],
+      "new_fixture_failures": [],
+      "coverage_regression": false
+    },
+    {
+      "rule": "global_bias_+5c",
+      "accuracy": 0.7272727272727273,
+      "coverage": 1.0,
+      "correct": 24,
+      "recognized": 33,
+      "sample_count": 33,
+      "boundary_subset_count": 12,
+      "boundary_subset_accuracy": 0.4166666666666667,
+      "accuracy_by_register": {
+        "low": 0.7777777777777778,
+        "middle": 0.9166666666666666,
+        "high": 0.5
+      },
+      "error_family_counts": {
+        "correct": 24,
+        "semitone_boundary": 3,
+        "octave": 0,
+        "subharmonic_or_far": 6,
+        "other": 0,
+        "rejected": 0
+      },
+      "changed_vs_product": [],
+      "new_fixture_failures": [
+        "detuned_A4_-49c"
+      ],
+      "coverage_regression": false
+    },
+    {
+      "rule": "global_bias_+10c",
+      "accuracy": 0.7272727272727273,
+      "coverage": 1.0,
+      "correct": 24,
+      "recognized": 33,
+      "sample_count": 33,
+      "boundary_subset_count": 12,
+      "boundary_subset_accuracy": 0.4166666666666667,
+      "accuracy_by_register": {
+        "low": 0.7777777777777778,
+        "middle": 0.9166666666666666,
+        "high": 0.5
+      },
+      "error_family_counts": {
+        "correct": 24,
+        "semitone_boundary": 3,
+        "octave": 0,
+        "subharmonic_or_far": 6,
+        "other": 0,
+        "rejected": 0
+      },
+      "changed_vs_product": [],
+      "new_fixture_failures": [
+        "detuned_A4_-49c"
+      ],
+      "coverage_regression": false
+    },
+    {
+      "rule": "global_bias_+12c",
+      "accuracy": 0.7272727272727273,
+      "coverage": 1.0,
+      "correct": 24,
+      "recognized": 33,
+      "sample_count": 33,
+      "boundary_subset_count": 12,
+      "boundary_subset_accuracy": 0.4166666666666667,
+      "accuracy_by_register": {
+        "low": 0.7777777777777778,
+        "middle": 0.9166666666666666,
+        "high": 0.5
+      },
+      "error_family_counts": {
+        "correct": 24,
+        "semitone_boundary": 3,
+        "octave": 0,
+        "subharmonic_or_far": 6,
+        "other": 0,
+        "rejected": 0
+      },
+      "changed_vs_product": [],
+      "new_fixture_failures": [
+        "detuned_A4_-49c"
+      ],
+      "coverage_regression": false
+    },
+    {
+      "rule": "global_bias_+15c",
+      "accuracy": 0.7272727272727273,
+      "coverage": 1.0,
+      "correct": 24,
+      "recognized": 33,
+      "sample_count": 33,
+      "boundary_subset_count": 12,
+      "boundary_subset_accuracy": 0.4166666666666667,
+      "accuracy_by_register": {
+        "low": 0.7777777777777778,
+        "middle": 0.9166666666666666,
+        "high": 0.5
+      },
+      "error_family_counts": {
+        "correct": 24,
+        "semitone_boundary": 3,
+        "octave": 0,
+        "subharmonic_or_far": 6,
+        "other": 0,
+        "rejected": 0
+      },
+      "changed_vs_product": [
+        {
+          "sample_id": "iowa-Piano.pp.G7",
+          "product_midi": 51,
+          "candidate_midi": 50,
+          "product_correct": false,
+          "candidate_correct": false
+        }
+      ],
+      "new_fixture_failures": [
+        "detuned_A4_-49c"
+      ],
+      "coverage_regression": false
+    },
+    {
+      "rule": "global_bias_+20c",
+      "accuracy": 0.7272727272727273,
+      "coverage": 1.0,
+      "correct": 24,
+      "recognized": 33,
+      "sample_count": 33,
+      "boundary_subset_count": 12,
+      "boundary_subset_accuracy": 0.4166666666666667,
+      "accuracy_by_register": {
+        "low": 0.7777777777777778,
+        "middle": 0.9166666666666666,
+        "high": 0.5
+      },
+      "error_family_counts": {
+        "correct": 24,
+        "semitone_boundary": 3,
+        "octave": 0,
+        "subharmonic_or_far": 6,
+        "other": 0,
+        "rejected": 0
+      },
+      "changed_vs_product": [
+        {
+          "sample_id": "iowa-Piano.mf.B0",
+          "product_midi": 45,
+          "candidate_midi": 44,
+          "product_correct": false,
+          "candidate_correct": false
+        },
+        {
+          "sample_id": "iowa-Piano.pp.G7",
+          "product_midi": 51,
+          "candidate_midi": 50,
+          "product_correct": false,
+          "candidate_correct": false
+        }
+      ],
+      "new_fixture_failures": [
+        "detuned_A4_-49c"
+      ],
+      "coverage_regression": false
+    },
+    {
+      "rule": "global_bias_+25c",
+      "accuracy": 0.7272727272727273,
+      "coverage": 1.0,
+      "correct": 24,
+      "recognized": 33,
+      "sample_count": 33,
+      "boundary_subset_count": 12,
+      "boundary_subset_accuracy": 0.4166666666666667,
+      "accuracy_by_register": {
+        "low": 0.7777777777777778,
+        "middle": 0.9166666666666666,
+        "high": 0.5
+      },
+      "error_family_counts": {
+        "correct": 24,
+        "semitone_boundary": 3,
+        "octave": 0,
+        "subharmonic_or_far": 6,
+        "other": 0,
+        "rejected": 0
+      },
+      "changed_vs_product": [
+        {
+          "sample_id": "iowa-Piano.mf.B0",
+          "product_midi": 45,
+          "candidate_midi": 44,
+          "product_correct": false,
+          "candidate_correct": false
+        },
+        {
+          "sample_id": "iowa-Piano.pp.G7",
+          "product_midi": 51,
+          "candidate_midi": 50,
+          "product_correct": false,
+          "candidate_correct": false
+        }
+      ],
+      "new_fixture_failures": [
+        "detuned_A4_-30c",
+        "detuned_A4_-49c"
+      ],
+      "coverage_regression": false
+    },
+    {
+      "rule": "global_bias_+30c",
+      "accuracy": 0.7272727272727273,
+      "coverage": 1.0,
+      "correct": 24,
+      "recognized": 33,
+      "sample_count": 33,
+      "boundary_subset_count": 12,
+      "boundary_subset_accuracy": 0.4166666666666667,
+      "accuracy_by_register": {
+        "low": 0.7777777777777778,
+        "middle": 0.9166666666666666,
+        "high": 0.5
+      },
+      "error_family_counts": {
+        "correct": 24,
+        "semitone_boundary": 3,
+        "octave": 0,
+        "subharmonic_or_far": 6,
+        "other": 0,
+        "rejected": 0
+      },
+      "changed_vs_product": [
+        {
+          "sample_id": "iowa-Piano.mf.B0",
+          "product_midi": 45,
+          "candidate_midi": 44,
+          "product_correct": false,
+          "candidate_correct": false
+        },
+        {
+          "sample_id": "iowa-Piano.pp.G7",
+          "product_midi": 51,
+          "candidate_midi": 50,
+          "product_correct": false,
+          "candidate_correct": false
+        }
+      ],
+      "new_fixture_failures": [
+        "detuned_A4_-30c",
+        "detuned_A4_-49c"
+      ],
+      "coverage_regression": false
+    },
+    {
+      "rule": "boundary_band_10c_bias_-30c",
+      "accuracy": 0.7272727272727273,
+      "coverage": 0.9696969696969697,
+      "correct": 24,
+      "recognized": 32,
+      "sample_count": 33,
+      "boundary_subset_count": 12,
+      "boundary_subset_accuracy": 0.4166666666666667,
+      "accuracy_by_register": {
+        "low": 0.7777777777777778,
+        "middle": 0.9166666666666666,
+        "high": 0.5
+      },
+      "error_family_counts": {
+        "correct": 24,
+        "semitone_boundary": 2,
+        "octave": 0,
+        "subharmonic_or_far": 6,
+        "other": 0,
+        "rejected": 1
+      },
+      "changed_vs_product": [
+        {
+          "sample_id": "iowa-Piano.ff.C8",
+          "product_midi": 108,
+          "candidate_midi": null,
+          "product_correct": true,
+          "candidate_correct": false
+        },
+        {
+          "sample_id": "iowa-Piano.mf.C8",
+          "product_midi": 107,
+          "candidate_midi": 108,
+          "product_correct": false,
+          "candidate_correct": true
+        },
+        {
+          "sample_id": "iowa-Piano.pp.Db6",
+          "product_midi": 51,
+          "candidate_midi": 52,
+          "product_correct": false,
+          "candidate_correct": false
+        }
+      ],
+      "new_fixture_failures": [],
+      "coverage_regression": true
+    },
+    {
+      "rule": "boundary_band_10c_bias_-20c",
+      "accuracy": 0.7272727272727273,
+      "coverage": 0.9696969696969697,
+      "correct": 24,
+      "recognized": 32,
+      "sample_count": 33,
+      "boundary_subset_count": 12,
+      "boundary_subset_accuracy": 0.4166666666666667,
+      "accuracy_by_register": {
+        "low": 0.7777777777777778,
+        "middle": 0.9166666666666666,
+        "high": 0.5
+      },
+      "error_family_counts": {
+        "correct": 24,
+        "semitone_boundary": 2,
+        "octave": 0,
+        "subharmonic_or_far": 6,
+        "other": 0,
+        "rejected": 1
+      },
+      "changed_vs_product": [
+        {
+          "sample_id": "iowa-Piano.ff.C8",
+          "product_midi": 108,
+          "candidate_midi": null,
+          "product_correct": true,
+          "candidate_correct": false
+        },
+        {
+          "sample_id": "iowa-Piano.mf.C8",
+          "product_midi": 107,
+          "candidate_midi": 108,
+          "product_correct": false,
+          "candidate_correct": true
+        },
+        {
+          "sample_id": "iowa-Piano.pp.Db6",
+          "product_midi": 51,
+          "candidate_midi": 52,
+          "product_correct": false,
+          "candidate_correct": false
+        }
+      ],
+      "new_fixture_failures": [],
+      "coverage_regression": true
+    },
+    {
+      "rule": "boundary_band_10c_bias_-12c",
+      "accuracy": 0.7272727272727273,
+      "coverage": 0.9696969696969697,
+      "correct": 24,
+      "recognized": 32,
+      "sample_count": 33,
+      "boundary_subset_count": 12,
+      "boundary_subset_accuracy": 0.4166666666666667,
+      "accuracy_by_register": {
+        "low": 0.7777777777777778,
+        "middle": 0.9166666666666666,
+        "high": 0.5
+      },
+      "error_family_counts": {
+        "correct": 24,
+        "semitone_boundary": 2,
+        "octave": 0,
+        "subharmonic_or_far": 6,
+        "other": 0,
+        "rejected": 1
+      },
+      "changed_vs_product": [
+        {
+          "sample_id": "iowa-Piano.ff.C8",
+          "product_midi": 108,
+          "candidate_midi": null,
+          "product_correct": true,
+          "candidate_correct": false
+        },
+        {
+          "sample_id": "iowa-Piano.mf.C8",
+          "product_midi": 107,
+          "candidate_midi": 108,
+          "product_correct": false,
+          "candidate_correct": true
+        },
+        {
+          "sample_id": "iowa-Piano.pp.Db6",
+          "product_midi": 51,
+          "candidate_midi": 52,
+          "product_correct": false,
+          "candidate_correct": false
+        }
+      ],
+      "new_fixture_failures": [],
+      "coverage_regression": true
+    },
+    {
+      "rule": "boundary_band_10c_bias_+12c",
+      "accuracy": 0.7272727272727273,
+      "coverage": 1.0,
+      "correct": 24,
+      "recognized": 33,
+      "sample_count": 33,
+      "boundary_subset_count": 12,
+      "boundary_subset_accuracy": 0.4166666666666667,
+      "accuracy_by_register": {
+        "low": 0.7777777777777778,
+        "middle": 0.9166666666666666,
+        "high": 0.5
+      },
+      "error_family_counts": {
+        "correct": 24,
+        "semitone_boundary": 3,
+        "octave": 0,
+        "subharmonic_or_far": 6,
+        "other": 0,
+        "rejected": 0
+      },
+      "changed_vs_product": [],
+      "new_fixture_failures": [
+        "detuned_A4_-49c"
+      ],
+      "coverage_regression": false
+    },
+    {
+      "rule": "boundary_band_10c_bias_+20c",
+      "accuracy": 0.7272727272727273,
+      "coverage": 1.0,
+      "correct": 24,
+      "recognized": 33,
+      "sample_count": 33,
+      "boundary_subset_count": 12,
+      "boundary_subset_accuracy": 0.4166666666666667,
+      "accuracy_by_register": {
+        "low": 0.7777777777777778,
+        "middle": 0.9166666666666666,
+        "high": 0.5
+      },
+      "error_family_counts": {
+        "correct": 24,
+        "semitone_boundary": 3,
+        "octave": 0,
+        "subharmonic_or_far": 6,
+        "other": 0,
+        "rejected": 0
+      },
+      "changed_vs_product": [],
+      "new_fixture_failures": [
+        "detuned_A4_-49c"
+      ],
+      "coverage_regression": false
+    },
+    {
+      "rule": "boundary_band_10c_bias_+30c",
+      "accuracy": 0.7272727272727273,
+      "coverage": 1.0,
+      "correct": 24,
+      "recognized": 33,
+      "sample_count": 33,
+      "boundary_subset_count": 12,
+      "boundary_subset_accuracy": 0.4166666666666667,
+      "accuracy_by_register": {
+        "low": 0.7777777777777778,
+        "middle": 0.9166666666666666,
+        "high": 0.5
+      },
+      "error_family_counts": {
+        "correct": 24,
+        "semitone_boundary": 3,
+        "octave": 0,
+        "subharmonic_or_far": 6,
+        "other": 0,
+        "rejected": 0
+      },
+      "changed_vs_product": [],
+      "new_fixture_failures": [
+        "detuned_A4_-49c"
+      ],
+      "coverage_regression": false
+    },
+    {
+      "rule": "boundary_band_20c_bias_-30c",
+      "accuracy": 0.7575757575757576,
+      "coverage": 0.9696969696969697,
+      "correct": 25,
+      "recognized": 32,
+      "sample_count": 33,
+      "boundary_subset_count": 12,
+      "boundary_subset_accuracy": 0.5,
+      "accuracy_by_register": {
+        "low": 0.7777777777777778,
+        "middle": 0.9166666666666666,
+        "high": 0.5833333333333334
+      },
+      "error_family_counts": {
+        "correct": 25,
+        "semitone_boundary": 1,
+        "octave": 0,
+        "subharmonic_or_far": 6,
+        "other": 0,
+        "rejected": 1
+      },
+      "changed_vs_product": [
+        {
+          "sample_id": "iowa-Piano.ff.C8",
+          "product_midi": 108,
+          "candidate_midi": null,
+          "product_correct": true,
+          "candidate_correct": false
+        },
+        {
+          "sample_id": "iowa-Piano.mf.Ab7",
+          "product_midi": 103,
+          "candidate_midi": 104,
+          "product_correct": false,
+          "candidate_correct": true
+        },
+        {
+          "sample_id": "iowa-Piano.mf.C8",
+          "product_midi": 107,
+          "candidate_midi": 108,
+          "product_correct": false,
+          "candidate_correct": true
+        },
+        {
+          "sample_id": "iowa-Piano.pp.Db6",
+          "product_midi": 51,
+          "candidate_midi": 52,
+          "product_correct": false,
+          "candidate_correct": false
+        }
+      ],
+      "new_fixture_failures": [
+        "detuned_A4_+30c"
+      ],
+      "coverage_regression": true
+    },
+    {
+      "rule": "boundary_band_20c_bias_-20c",
+      "accuracy": 0.7575757575757576,
+      "coverage": 0.9696969696969697,
+      "correct": 25,
+      "recognized": 32,
+      "sample_count": 33,
+      "boundary_subset_count": 12,
+      "boundary_subset_accuracy": 0.5,
+      "accuracy_by_register": {
+        "low": 0.7777777777777778,
+        "middle": 0.9166666666666666,
+        "high": 0.5833333333333334
+      },
+      "error_family_counts": {
+        "correct": 25,
+        "semitone_boundary": 1,
+        "octave": 0,
+        "subharmonic_or_far": 6,
+        "other": 0,
+        "rejected": 1
+      },
+      "changed_vs_product": [
+        {
+          "sample_id": "iowa-Piano.ff.C8",
+          "product_midi": 108,
+          "candidate_midi": null,
+          "product_correct": true,
+          "candidate_correct": false
+        },
+        {
+          "sample_id": "iowa-Piano.mf.Ab7",
+          "product_midi": 103,
+          "candidate_midi": 104,
+          "product_correct": false,
+          "candidate_correct": true
+        },
+        {
+          "sample_id": "iowa-Piano.mf.C8",
+          "product_midi": 107,
+          "candidate_midi": 108,
+          "product_correct": false,
+          "candidate_correct": true
+        },
+        {
+          "sample_id": "iowa-Piano.pp.Db6",
+          "product_midi": 51,
+          "candidate_midi": 52,
+          "product_correct": false,
+          "candidate_correct": false
+        }
+      ],
+      "new_fixture_failures": [
+        "detuned_A4_+30c"
+      ],
+      "coverage_regression": true
+    },
+    {
+      "rule": "boundary_band_20c_bias_-12c",
+      "accuracy": 0.7272727272727273,
+      "coverage": 0.9696969696969697,
+      "correct": 24,
+      "recognized": 32,
+      "sample_count": 33,
+      "boundary_subset_count": 12,
+      "boundary_subset_accuracy": 0.4166666666666667,
+      "accuracy_by_register": {
+        "low": 0.7777777777777778,
+        "middle": 0.9166666666666666,
+        "high": 0.5
+      },
+      "error_family_counts": {
+        "correct": 24,
+        "semitone_boundary": 2,
+        "octave": 0,
+        "subharmonic_or_far": 6,
+        "other": 0,
+        "rejected": 1
+      },
+      "changed_vs_product": [
+        {
+          "sample_id": "iowa-Piano.ff.C8",
+          "product_midi": 108,
+          "candidate_midi": null,
+          "product_correct": true,
+          "candidate_correct": false
+        },
+        {
+          "sample_id": "iowa-Piano.mf.C8",
+          "product_midi": 107,
+          "candidate_midi": 108,
+          "product_correct": false,
+          "candidate_correct": true
+        },
+        {
+          "sample_id": "iowa-Piano.pp.Db6",
+          "product_midi": 51,
+          "candidate_midi": 52,
+          "product_correct": false,
+          "candidate_correct": false
+        }
+      ],
+      "new_fixture_failures": [],
+      "coverage_regression": true
+    },
+    {
+      "rule": "boundary_band_20c_bias_+12c",
+      "accuracy": 0.7272727272727273,
+      "coverage": 1.0,
+      "correct": 24,
+      "recognized": 33,
+      "sample_count": 33,
+      "boundary_subset_count": 12,
+      "boundary_subset_accuracy": 0.4166666666666667,
+      "accuracy_by_register": {
+        "low": 0.7777777777777778,
+        "middle": 0.9166666666666666,
+        "high": 0.5
+      },
+      "error_family_counts": {
+        "correct": 24,
+        "semitone_boundary": 3,
+        "octave": 0,
+        "subharmonic_or_far": 6,
+        "other": 0,
+        "rejected": 0
+      },
+      "changed_vs_product": [],
+      "new_fixture_failures": [
+        "detuned_A4_-49c"
+      ],
+      "coverage_regression": false
+    },
+    {
+      "rule": "boundary_band_20c_bias_+20c",
+      "accuracy": 0.7272727272727273,
+      "coverage": 1.0,
+      "correct": 24,
+      "recognized": 33,
+      "sample_count": 33,
+      "boundary_subset_count": 12,
+      "boundary_subset_accuracy": 0.4166666666666667,
+      "accuracy_by_register": {
+        "low": 0.7777777777777778,
+        "middle": 0.9166666666666666,
+        "high": 0.5
+      },
+      "error_family_counts": {
+        "correct": 24,
+        "semitone_boundary": 3,
+        "octave": 0,
+        "subharmonic_or_far": 6,
+        "other": 0,
+        "rejected": 0
+      },
+      "changed_vs_product": [
+        {
+          "sample_id": "iowa-Piano.mf.B0",
+          "product_midi": 45,
+          "candidate_midi": 44,
+          "product_correct": false,
+          "candidate_correct": false
+        },
+        {
+          "sample_id": "iowa-Piano.pp.G7",
+          "product_midi": 51,
+          "candidate_midi": 50,
+          "product_correct": false,
+          "candidate_correct": false
+        }
+      ],
+      "new_fixture_failures": [
+        "detuned_A4_-49c"
+      ],
+      "coverage_regression": false
+    },
+    {
+      "rule": "boundary_band_20c_bias_+30c",
+      "accuracy": 0.7272727272727273,
+      "coverage": 1.0,
+      "correct": 24,
+      "recognized": 33,
+      "sample_count": 33,
+      "boundary_subset_count": 12,
+      "boundary_subset_accuracy": 0.4166666666666667,
+      "accuracy_by_register": {
+        "low": 0.7777777777777778,
+        "middle": 0.9166666666666666,
+        "high": 0.5
+      },
+      "error_family_counts": {
+        "correct": 24,
+        "semitone_boundary": 3,
+        "octave": 0,
+        "subharmonic_or_far": 6,
+        "other": 0,
+        "rejected": 0
+      },
+      "changed_vs_product": [
+        {
+          "sample_id": "iowa-Piano.mf.B0",
+          "product_midi": 45,
+          "candidate_midi": 44,
+          "product_correct": false,
+          "candidate_correct": false
+        },
+        {
+          "sample_id": "iowa-Piano.pp.G7",
+          "product_midi": 51,
+          "candidate_midi": 50,
+          "product_correct": false,
+          "candidate_correct": false
+        }
+      ],
+      "new_fixture_failures": [
+        "detuned_A4_-49c"
+      ],
+      "coverage_regression": false
+    },
+    {
+      "rule": "boundary_band_30c_bias_-30c",
+      "accuracy": 0.696969696969697,
+      "coverage": 0.9696969696969697,
+      "correct": 23,
+      "recognized": 32,
+      "sample_count": 33,
+      "boundary_subset_count": 12,
+      "boundary_subset_accuracy": 0.3333333333333333,
+      "accuracy_by_register": {
+        "low": 0.6666666666666666,
+        "middle": 0.9166666666666666,
+        "high": 0.5
+      },
+      "error_family_counts": {
+        "correct": 23,
+        "semitone_boundary": 3,
+        "octave": 0,
+        "subharmonic_or_far": 6,
+        "other": 0,
+        "rejected": 1
+      },
+      "changed_vs_product": [
+        {
+          "sample_id": "iowa-Piano.ff.Gb1",
+          "product_midi": 30,
+          "candidate_midi": 31,
+          "product_correct": true,
+          "candidate_correct": false
+        },
+        {
+          "sample_id": "iowa-Piano.ff.Gb7",
+          "product_midi": 102,
+          "candidate_midi": 103,
+          "product_correct": true,
+          "candidate_correct": false
+        },
+        {
+          "sample_id": "iowa-Piano.ff.C8",
+          "product_midi": 108,
+          "candidate_midi": null,
+          "product_correct": true,
+          "candidate_correct": false
+        },
+        {
+          "sample_id": "iowa-Piano.mf.Ab7",
+          "product_midi": 103,
+          "candidate_midi": 104,
+          "product_correct": false,
+          "candidate_correct": true
+        },
+        {
+          "sample_id": "iowa-Piano.mf.C8",
+          "product_midi": 107,
+          "candidate_midi": 108,
+          "product_correct": false,
+          "candidate_correct": true
+        },
+        {
+          "sample_id": "iowa-Piano.pp.Db6",
+          "product_midi": 51,
+          "candidate_midi": 52,
+          "product_correct": false,
+          "candidate_correct": false
+        }
+      ],
+      "new_fixture_failures": [
+        "detuned_A4_+30c"
+      ],
+      "coverage_regression": true
+    },
+    {
+      "rule": "boundary_band_30c_bias_-20c",
+      "accuracy": 0.7575757575757576,
+      "coverage": 0.9696969696969697,
+      "correct": 25,
+      "recognized": 32,
+      "sample_count": 33,
+      "boundary_subset_count": 12,
+      "boundary_subset_accuracy": 0.5,
+      "accuracy_by_register": {
+        "low": 0.7777777777777778,
+        "middle": 0.9166666666666666,
+        "high": 0.5833333333333334
+      },
+      "error_family_counts": {
+        "correct": 25,
+        "semitone_boundary": 1,
+        "octave": 0,
+        "subharmonic_or_far": 6,
+        "other": 0,
+        "rejected": 1
+      },
+      "changed_vs_product": [
+        {
+          "sample_id": "iowa-Piano.ff.C8",
+          "product_midi": 108,
+          "candidate_midi": null,
+          "product_correct": true,
+          "candidate_correct": false
+        },
+        {
+          "sample_id": "iowa-Piano.mf.Ab7",
+          "product_midi": 103,
+          "candidate_midi": 104,
+          "product_correct": false,
+          "candidate_correct": true
+        },
+        {
+          "sample_id": "iowa-Piano.mf.C8",
+          "product_midi": 107,
+          "candidate_midi": 108,
+          "product_correct": false,
+          "candidate_correct": true
+        },
+        {
+          "sample_id": "iowa-Piano.pp.Db6",
+          "product_midi": 51,
+          "candidate_midi": 52,
+          "product_correct": false,
+          "candidate_correct": false
+        }
+      ],
+      "new_fixture_failures": [
+        "detuned_A4_+30c"
+      ],
+      "coverage_regression": true
+    },
+    {
+      "rule": "boundary_band_30c_bias_-12c",
+      "accuracy": 0.7272727272727273,
+      "coverage": 0.9696969696969697,
+      "correct": 24,
+      "recognized": 32,
+      "sample_count": 33,
+      "boundary_subset_count": 12,
+      "boundary_subset_accuracy": 0.4166666666666667,
+      "accuracy_by_register": {
+        "low": 0.7777777777777778,
+        "middle": 0.9166666666666666,
+        "high": 0.5
+      },
+      "error_family_counts": {
+        "correct": 24,
+        "semitone_boundary": 2,
+        "octave": 0,
+        "subharmonic_or_far": 6,
+        "other": 0,
+        "rejected": 1
+      },
+      "changed_vs_product": [
+        {
+          "sample_id": "iowa-Piano.ff.C8",
+          "product_midi": 108,
+          "candidate_midi": null,
+          "product_correct": true,
+          "candidate_correct": false
+        },
+        {
+          "sample_id": "iowa-Piano.mf.C8",
+          "product_midi": 107,
+          "candidate_midi": 108,
+          "product_correct": false,
+          "candidate_correct": true
+        },
+        {
+          "sample_id": "iowa-Piano.pp.Db6",
+          "product_midi": 51,
+          "candidate_midi": 52,
+          "product_correct": false,
+          "candidate_correct": false
+        }
+      ],
+      "new_fixture_failures": [],
+      "coverage_regression": true
+    },
+    {
+      "rule": "boundary_band_30c_bias_+12c",
+      "accuracy": 0.7272727272727273,
+      "coverage": 1.0,
+      "correct": 24,
+      "recognized": 33,
+      "sample_count": 33,
+      "boundary_subset_count": 12,
+      "boundary_subset_accuracy": 0.4166666666666667,
+      "accuracy_by_register": {
+        "low": 0.7777777777777778,
+        "middle": 0.9166666666666666,
+        "high": 0.5
+      },
+      "error_family_counts": {
+        "correct": 24,
+        "semitone_boundary": 3,
+        "octave": 0,
+        "subharmonic_or_far": 6,
+        "other": 0,
+        "rejected": 0
+      },
+      "changed_vs_product": [],
+      "new_fixture_failures": [
+        "detuned_A4_-49c"
+      ],
+      "coverage_regression": false
+    },
+    {
+      "rule": "boundary_band_30c_bias_+20c",
+      "accuracy": 0.7272727272727273,
+      "coverage": 1.0,
+      "correct": 24,
+      "recognized": 33,
+      "sample_count": 33,
+      "boundary_subset_count": 12,
+      "boundary_subset_accuracy": 0.4166666666666667,
+      "accuracy_by_register": {
+        "low": 0.7777777777777778,
+        "middle": 0.9166666666666666,
+        "high": 0.5
+      },
+      "error_family_counts": {
+        "correct": 24,
+        "semitone_boundary": 3,
+        "octave": 0,
+        "subharmonic_or_far": 6,
+        "other": 0,
+        "rejected": 0
+      },
+      "changed_vs_product": [
+        {
+          "sample_id": "iowa-Piano.mf.B0",
+          "product_midi": 45,
+          "candidate_midi": 44,
+          "product_correct": false,
+          "candidate_correct": false
+        },
+        {
+          "sample_id": "iowa-Piano.pp.G7",
+          "product_midi": 51,
+          "candidate_midi": 50,
+          "product_correct": false,
+          "candidate_correct": false
+        }
+      ],
+      "new_fixture_failures": [
+        "detuned_A4_-49c"
+      ],
+      "coverage_regression": false
+    },
+    {
+      "rule": "boundary_band_30c_bias_+30c",
+      "accuracy": 0.7272727272727273,
+      "coverage": 1.0,
+      "correct": 24,
+      "recognized": 33,
+      "sample_count": 33,
+      "boundary_subset_count": 12,
+      "boundary_subset_accuracy": 0.4166666666666667,
+      "accuracy_by_register": {
+        "low": 0.7777777777777778,
+        "middle": 0.9166666666666666,
+        "high": 0.5
+      },
+      "error_family_counts": {
+        "correct": 24,
+        "semitone_boundary": 3,
+        "octave": 0,
+        "subharmonic_or_far": 6,
+        "other": 0,
+        "rejected": 0
+      },
+      "changed_vs_product": [
+        {
+          "sample_id": "iowa-Piano.mf.B0",
+          "product_midi": 45,
+          "candidate_midi": 44,
+          "product_correct": false,
+          "candidate_correct": false
+        },
+        {
+          "sample_id": "iowa-Piano.pp.G7",
+          "product_midi": 51,
+          "candidate_midi": 50,
+          "product_correct": false,
+          "candidate_correct": false
+        }
+      ],
+      "new_fixture_failures": [
+        "detuned_A4_-30c",
+        "detuned_A4_-49c"
+      ],
+      "coverage_regression": false
+    }
+  ],
+  "verdict": {
+    "productized": false,
+    "acceptance_rule": "development boundary errors decrease, overall accuracy does not drop, coverage does not drop, and no existing synthetic fixture regresses",
+    "acceptance_candidates": [],
+    "baseline_accuracy": 0.7272727272727273,
+    "baseline_coverage": 1.0,
+    "baseline_semitone_boundary_errors": 3,
+    "rules_with_accuracy_gain": [
+      "global_bias_-25c",
+      "global_bias_-20c",
+      "boundary_band_20c_bias_-30c",
+      "boundary_band_20c_bias_-20c",
+      "boundary_band_30c_bias_-20c"
+    ],
+    "all_accuracy_gain_rules": [
+      {
+        "rule": "global_bias_-25c",
+        "accuracy": 0.7575757575757576,
+        "coverage": 0.9696969696969697,
+        "new_fixture_failures": [
+          "detuned_A4_+30c"
+        ],
+        "coverage_regression": true
+      },
+      {
+        "rule": "global_bias_-20c",
+        "accuracy": 0.7575757575757576,
+        "coverage": 0.9696969696969697,
+        "new_fixture_failures": [
+          "detuned_A4_+30c"
+        ],
+        "coverage_regression": true
+      },
+      {
+        "rule": "boundary_band_20c_bias_-30c",
+        "accuracy": 0.7575757575757576,
+        "coverage": 0.9696969696969697,
+        "new_fixture_failures": [
+          "detuned_A4_+30c"
+        ],
+        "coverage_regression": true
+      },
+      {
+        "rule": "boundary_band_20c_bias_-20c",
+        "accuracy": 0.7575757575757576,
+        "coverage": 0.9696969696969697,
+        "new_fixture_failures": [
+          "detuned_A4_+30c"
+        ],
+        "coverage_regression": true
+      },
+      {
+        "rule": "boundary_band_30c_bias_-20c",
+        "accuracy": 0.7575757575757576,
+        "coverage": 0.9696969696969697,
+        "new_fixture_failures": [
+          "detuned_A4_+30c"
+        ],
+        "coverage_regression": true
+      }
+    ],
+    "reasons": [
+      "The four low/middle holdout failures are not semitone-boundary mistakes: their reconstructed f0 distances to the expected key are +110.26, -86.85, -1226.81, -1186.55 cents plus one rejection.",
+      "Every rule that raises development accuracy shifts a real C8 recording out of the 21..108 range (coverage 1.0000 -> 0.9697) and misclassifies a +30 cent A4 as A#4.",
+      "A Gaussian cents-likelihood with a shifted mean is identical to the global-bias family already swept; no distinct rule exists."
+    ]
+  },
+  "synthetic_fixtures": {
+    "count": 9,
+    "product_failures": [
+      {
+        "fixture": "detuned_A4_+49c",
+        "expected_midi": 69,
+        "predicted_midi": 70
+      }
+    ],
+    "failures_by_rule": {
+      "product_round": [
+        {
+          "fixture": "detuned_A4_+49c",
+          "expected_midi": 69,
+          "predicted_midi": 70
+        }
+      ],
+      "global_bias_-30c": [
+        {
+          "fixture": "detuned_A4_+30c",
+          "expected_midi": 69,
+          "predicted_midi": 70
+        },
+        {
+          "fixture": "detuned_A4_+49c",
+          "expected_midi": 69,
+          "predicted_midi": 70
+        }
+      ],
+      "global_bias_-25c": [
+        {
+          "fixture": "detuned_A4_+30c",
+          "expected_midi": 69,
+          "predicted_midi": 70
+        },
+        {
+          "fixture": "detuned_A4_+49c",
+          "expected_midi": 69,
+          "predicted_midi": 70
+        }
+      ],
+      "global_bias_-20c": [
+        {
+          "fixture": "detuned_A4_+30c",
+          "expected_midi": 69,
+          "predicted_midi": 70
+        },
+        {
+          "fixture": "detuned_A4_+49c",
+          "expected_midi": 69,
+          "predicted_midi": 70
+        }
+      ],
+      "global_bias_-15c": [
+        {
+          "fixture": "detuned_A4_+49c",
+          "expected_midi": 69,
+          "predicted_midi": 70
+        }
+      ],
+      "global_bias_-12c": [
+        {
+          "fixture": "detuned_A4_+49c",
+          "expected_midi": 69,
+          "predicted_midi": 70
+        }
+      ],
+      "global_bias_-10c": [
+        {
+          "fixture": "detuned_A4_+49c",
+          "expected_midi": 69,
+          "predicted_midi": 70
+        }
+      ],
+      "global_bias_-5c": [
+        {
+          "fixture": "detuned_A4_+49c",
+          "expected_midi": 69,
+          "predicted_midi": 70
+        }
+      ],
+      "global_bias_+5c": [
+        {
+          "fixture": "detuned_A4_-49c",
+          "expected_midi": 69,
+          "predicted_midi": 68
+        }
+      ],
+      "global_bias_+10c": [
+        {
+          "fixture": "detuned_A4_-49c",
+          "expected_midi": 69,
+          "predicted_midi": 68
+        }
+      ],
+      "global_bias_+12c": [
+        {
+          "fixture": "detuned_A4_-49c",
+          "expected_midi": 69,
+          "predicted_midi": 68
+        }
+      ],
+      "global_bias_+15c": [
+        {
+          "fixture": "detuned_A4_-49c",
+          "expected_midi": 69,
+          "predicted_midi": 68
+        }
+      ],
+      "global_bias_+20c": [
+        {
+          "fixture": "detuned_A4_-49c",
+          "expected_midi": 69,
+          "predicted_midi": 68
+        }
+      ],
+      "global_bias_+25c": [
+        {
+          "fixture": "detuned_A4_-49c",
+          "expected_midi": 69,
+          "predicted_midi": 68
+        },
+        {
+          "fixture": "detuned_A4_-30c",
+          "expected_midi": 69,
+          "predicted_midi": 68
+        }
+      ],
+      "global_bias_+30c": [
+        {
+          "fixture": "detuned_A4_-49c",
+          "expected_midi": 69,
+          "predicted_midi": 68
+        },
+        {
+          "fixture": "detuned_A4_-30c",
+          "expected_midi": 69,
+          "predicted_midi": 68
+        }
+      ],
+      "boundary_band_10c_bias_-30c": [
+        {
+          "fixture": "detuned_A4_+49c",
+          "expected_midi": 69,
+          "predicted_midi": 70
+        }
+      ],
+      "boundary_band_10c_bias_-20c": [
+        {
+          "fixture": "detuned_A4_+49c",
+          "expected_midi": 69,
+          "predicted_midi": 70
+        }
+      ],
+      "boundary_band_10c_bias_-12c": [
+        {
+          "fixture": "detuned_A4_+49c",
+          "expected_midi": 69,
+          "predicted_midi": 70
+        }
+      ],
+      "boundary_band_10c_bias_+12c": [
+        {
+          "fixture": "detuned_A4_-49c",
+          "expected_midi": 69,
+          "predicted_midi": 68
+        }
+      ],
+      "boundary_band_10c_bias_+20c": [
+        {
+          "fixture": "detuned_A4_-49c",
+          "expected_midi": 69,
+          "predicted_midi": 68
+        }
+      ],
+      "boundary_band_10c_bias_+30c": [
+        {
+          "fixture": "detuned_A4_-49c",
+          "expected_midi": 69,
+          "predicted_midi": 68
+        }
+      ],
+      "boundary_band_20c_bias_-30c": [
+        {
+          "fixture": "detuned_A4_+30c",
+          "expected_midi": 69,
+          "predicted_midi": 70
+        },
+        {
+          "fixture": "detuned_A4_+49c",
+          "expected_midi": 69,
+          "predicted_midi": 70
+        }
+      ],
+      "boundary_band_20c_bias_-20c": [
+        {
+          "fixture": "detuned_A4_+30c",
+          "expected_midi": 69,
+          "predicted_midi": 70
+        },
+        {
+          "fixture": "detuned_A4_+49c",
+          "expected_midi": 69,
+          "predicted_midi": 70
+        }
+      ],
+      "boundary_band_20c_bias_-12c": [
+        {
+          "fixture": "detuned_A4_+49c",
+          "expected_midi": 69,
+          "predicted_midi": 70
+        }
+      ],
+      "boundary_band_20c_bias_+12c": [
+        {
+          "fixture": "detuned_A4_-49c",
+          "expected_midi": 69,
+          "predicted_midi": 68
+        }
+      ],
+      "boundary_band_20c_bias_+20c": [
+        {
+          "fixture": "detuned_A4_-49c",
+          "expected_midi": 69,
+          "predicted_midi": 68
+        }
+      ],
+      "boundary_band_20c_bias_+30c": [
+        {
+          "fixture": "detuned_A4_-49c",
+          "expected_midi": 69,
+          "predicted_midi": 68
+        }
+      ],
+      "boundary_band_30c_bias_-30c": [
+        {
+          "fixture": "detuned_A4_+30c",
+          "expected_midi": 69,
+          "predicted_midi": 70
+        },
+        {
+          "fixture": "detuned_A4_+49c",
+          "expected_midi": 69,
+          "predicted_midi": 70
+        }
+      ],
+      "boundary_band_30c_bias_-20c": [
+        {
+          "fixture": "detuned_A4_+30c",
+          "expected_midi": 69,
+          "predicted_midi": 70
+        },
+        {
+          "fixture": "detuned_A4_+49c",
+          "expected_midi": 69,
+          "predicted_midi": 70
+        }
+      ],
+      "boundary_band_30c_bias_-12c": [
+        {
+          "fixture": "detuned_A4_+49c",
+          "expected_midi": 69,
+          "predicted_midi": 70
+        }
+      ],
+      "boundary_band_30c_bias_+12c": [
+        {
+          "fixture": "detuned_A4_-49c",
+          "expected_midi": 69,
+          "predicted_midi": 68
+        }
+      ],
+      "boundary_band_30c_bias_+20c": [
+        {
+          "fixture": "detuned_A4_-49c",
+          "expected_midi": 69,
+          "predicted_midi": 68
+        }
+      ],
+      "boundary_band_30c_bias_+30c": [
+        {
+          "fixture": "detuned_A4_-49c",
+          "expected_midi": 69,
+          "predicted_midi": 68
+        },
+        {
+          "fixture": "detuned_A4_-30c",
+          "expected_midi": 69,
+          "predicted_midi": 68
+        }
+      ]
+    }
+  }
+}
