@@ -1,5 +1,41 @@
 # SmartTuner 项目进度、实施记录与路线图
 
+## 最新固化快照（2026-11-10 第二轮）：按 P1 计划执行 T2，「边界半音不稳」前提证伪
+
+在 `codex/piano-boundary-decision` 上执行 P1 计划 T2（钢琴低/中音区边界半音稳健判决）。
+该分支从 T1 分支顶端建立而非 `main`：P1 计划文档与 T1 证据都只在 T1 分支上，`main` 尚无
+`docs/plans/P1_QUALITY_IMPLEMENTATION_PLAN.md`；T1 产品零改动且计划第 4 节本就把 T1/T2
+定义为串行。这是第 6.1 节「从 main 切分支」的一处有记录偏离。
+
+1. 新增 `Backend/scripts/prototype_piano_boundary_decision.py`：只在开发诊断集（冻结 33 文件、
+   起音对齐重切）上跑一次产品识别拿到 f0，再用纯函数重新判决；不改产品文件、不改吉他路径、
+   不改 5e-4 门限与 MIDI 21–108 范围。holdout 证据**只读已发布 `predictions.csv`** 反推 f0，
+   不加载音频、不重复预测、不用于选参。
+2. **前提证伪**：低/中音区 5 条失败（计划写 4 条）中，距期望键 ±65 cents 内的为 **0/5**。
+   反推距离依次 `+110.26` / `-86.85` / `-1226.81` / `-1186.55` cents，另有 1 条 pp 拒识；
+   证据表里的 10–13 cents 是相对**预测**音符的偏差，说明 YIN 稳定锁在相邻弦共振、
+   低八度/次谐波上，不是「±50 cents 判决边界抖动」。应修正计划 2.1 节的描述为
+   「2 个相邻键误锁 + 2 个八度/次谐波锁错 + 1 个 pp 拒识，失败发生在 f0 估计阶段」。
+3. 开发诊断集基线 `accuracy 0.7273 / coverage 1.0000`（24 正确、3 个 ±1 半音、
+   6 个八度/次谐波类、0 拒识）；正确样本 f0 相对最近键系统偏高 mean `+12.02` cents、
+   max `+43.09` cents，且 3 个 ±1 错误方向不一致。
+4. 扫描 51 个判决规则（全局音分平移 14 + 边界带平移 36 + 产品基线 1；「音分似然」在均匀
+   先验下数学等价于全局 bias，不另立规则）：5 个把 accuracy 抬到 `0.7576` 的规则全部让
+   真实 `ff.C8` 录音被推出 21–108 变成拒识（coverage `1.0000→0.9697`），并把
+   `+30 cents` 走音 A4 判成 A#4；8 个无新增夹具回归的规则 accuracy 与基线持平、
+   coverage 同样下降。`report.json` 的 `verdict.acceptance_candidates = []`。
+5. 结论：**产品代码零改动**，按 T2 验收走证伪路径，不做 holdout v2 A/B。证据在
+   `docs/experiments/stage4/piano-boundary-decision-prototype/`
+   （`diagnosis.csv` / `holdout_distance_diagnosis.csv` / `report.json` /
+   `ab_summary.md` / `README.md` 证伪报告）。`Backend/tests/test_piano.py` 新增 2 个护栏测试，
+   锁定 ±50 cents 硬边界与「+43 cents 的 C8 仍判 108」。
+
+本轮新鲜验证：后端 `650 passed, 2 warnings`（清小写代理变量 + 根 `.venv` junction 前置）；
+前端在锁定依赖 Vitest 4.1.12 / Vite 8.3.5 上 `18` 文件 `146` 项通过、类型检查、生产构建与
+12 项资源预算 PASS。证据层级仍只有自动测试 + 开发诊断 + 合成信号，Stage 6 保持 `IN PROGRESS`。
+下一枪应为 T3（pYIN 式多帧时序）或按 3.3 节建立全新的未见高音样本集；单窗阈值/谱峰类方向
+至此已全部证伪。
+
 ## 最新固化快照（2026-11-10）：按 P1 计划执行 T1，钢琴次谐波守卫方向证伪
 
 把 `docs/plans/P1_QUALITY_IMPLEMENTATION_PLAN.md` 纳入版本库（此前是未跟踪文件），
@@ -364,6 +400,7 @@ REST 接口承担单次分析，WebSocket 承担实时音频流。评测、数�
 | 2026-11-03 | 钢琴准确率攻关：起音对齐协议 + 未见 holdout 重测（唯一一次新测试） | 开发诊断 0.4848→0.6364；holdout `0.6970`/coverage `0.8485`/MAE `9.70`；目标仍未达，缺口定位为 pp 门限与高音次谐波。 |
 | 2026-11-03 晚间 | 钢琴产品 v2：专用门限 5e-4 + 高音区频谱辅助；第三个未见 holdout 上 A/B | v1 `0.6364`/cov `0.9091` → v2 `0.6970`/cov `0.9697`；高音区 `0.2222`→`0.4444`；+6.1 点；剩余缺口为边界半音与守卫拒触发次谐波。 |
 | 2026-11-10 | P1 计划入库并执行 T1（钢琴次谐波守卫） | 原型 + 开发诊断 + 合成反例证伪；产品零改动；后端 648 passed、前端 146 项通过；证据见 `docs/experiments/stage4/piano-subharmonic-guard-prototype/`。 |
+| 2026-11-10 第二轮 | 按 P1 计划执行 T2（钢琴边界半音判决） | 51 个候选规则全不满足验收；holdout 5 条低/中音失败 0 条在 ±65 cents 边界内，问题在 f0 估计而非判决；产品零改动 + 2 个护栏测试；后端 650 passed、前端 146 项 + 构建 PASS；证据见 `docs/experiments/stage4/piano-boundary-decision-prototype/`。 |
 
 ## 10. 文档同步规则
 
@@ -378,8 +415,11 @@ REST 接口承担单次分析，WebSocket 承担实时音频流。评测、数�
 1. **推送 `main` 到 `origin`**（70+ 个提交，含全部阶段成果与钢琴重测）。本地从未推送是当前最大风险；这是外部状态变更，需用户确认后执行，建议先 `git bundle create` 做一份本地全量备份再推。
 2. **真实设备集中验收**（Stage 6 停留在 `IN PROGRESS` 的唯一原因）：Chrome/Edge + 真实乐器按表单执行；无乐器时只能继续模拟实验，不能把 Stage 6 改判 `PASS`。
 3. **P1 研究质量缺口**：
-   - 钢琴：pp 门限已落地（5e-4，holdout v2 上 pp 覆盖率 0.727→0.909）；T1「次谐波守卫拒触发」
-     已于 2026-11-10 证伪——单窗谐波支撑豁免在开发集零收益，加权谐波和牺牲拒识能力
-     （证据见 `docs/experiments/stage4/piano-subharmonic-guard-prototype/`）。下一枪改为
-     T2 低/中音区边界半音判决与 T3 多帧时序；若要继续攻 A#7/Bb7，需先建立全新的未见高音样本集。
+   - 钢琴：pp 门限已落地（5e-4，holdout v2 上 pp 覆盖率 0.727→0.909）。T1「次谐波守卫拒触发」
+     与 T2「低/中音区边界半音判决」均已于 2026-11-10 证伪（证据分别在
+     `docs/experiments/stage4/piano-subharmonic-guard-prototype/` 与
+     `piano-boundary-decision-prototype/`）：前者单窗谐波支撑豁免零收益、加权谐波和牺牲拒识；
+     后者证明失败在 f0 估计（相邻弦共振、八度/次谐波）而非频率→MIDI 判决。
+     下一枪是 T3（pYIN 式多帧时序）与全新的未见高音样本集；开发集正确样本系统 +12 cents
+     只能当 T3 校准线索，不能变成产品里的全局音分平移（会把 C8 推出音域）。
    - 和弦：Guitar-TECHS P1 holdout 元数据已备，需先定义和弦分段策略（MIDI 逐弦 note-on，上游声明 ≤100 ms 失配）才能生成 schema 合法 manifest，再只做一次新测试。

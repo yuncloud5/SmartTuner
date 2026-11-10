@@ -35,14 +35,25 @@
 | 和弦隔离集 Macro-F1 | Isolated test `0.9650` | 已过最低指标 | 同上 |
 | 首次 stable 延迟 P95 | 后端稳态片段 `656.0 ms`（hop 1024） | `500 ms` | 同上 |
 
-钢琴 holdout v2 剩余失败清单（A/B 已量化）：4 个低/中音区边界半音（历史钢琴走音）、
-3 个 A#7/Bb7 家族（次谐波守卫拒触发）、2 个次谐波、1 个 pp 拒绝。
+钢琴 holdout v2 剩余失败清单（10 条，A/B 已量化；2026-11-10 T2 复核修正描述）：
+低/中音区 4 个识别错误 = 2 个相邻键误锁（`ff.B0→C1`、`pp.C1→B0`，反推 f0 距期望键
+`+110.26` / `-86.85` cents）+ 2 个低八度/次谐波锁错（`pp.C3`、`pp.Bb5`，约 `-1200` cents），
+另有 1 个 pp 拒识（`pp.E4`）；高音区 3 个 A#7/Bb7 家族（次谐波守卫拒触发）与
+2 个次谐波（`pp.F6`、`mf.Gb6`）。
+原表述「4 个低/中音区边界半音（历史钢琴走音下的 ±10 cents 类错误）」**不成立**：证据表里的
+10–13 cents 是相对**预测**音符的偏差，5 条低/中音失败中 0 条落在期望键 ±65 cents 的
+判决边界内（见 `docs/experiments/stage4/piano-boundary-decision-prototype/README.md` 第 3 节）；
+失败发生在 f0 估计阶段，不是频率→MIDI 判决。
 **已证伪、禁止重做**：单窗频谱八度校正（`Backend/scripts/prototype_spectral_f0.py`）、
 `trough_threshold` 调整（`prototype_trough_threshold.py`）、逐帧选帧（`prototype_frame_selection.py`）；
-以及 2026-11-10 T1 新增的三个方向（见 `docs/experiments/stage4/piano-subharmonic-guard-prototype/README.md`）：
+2026-11-10 T1 新增的三个方向（见 `docs/experiments/stage4/piano-subharmonic-guard-prototype/README.md`）：
 单窗谐波支撑豁免（开发集改变 0 个预测）、加权谐波和竞争（在「真 f0=900 Hz + 强三次谐波」
 合成反例上把 2700 Hz 谐波误判为基频）、单窗谱峰网格归属（Nyquist 截断下 f0=P 与 f0=P/3
-网格重叠，无法只凭单窗频谱区分）。
+网格重叠，无法只凭单窗频谱区分）；
+2026-11-10 T2 新增的三个方向（见 `docs/experiments/stage4/piano-boundary-decision-prototype/README.md`）：
+全局音分平移（与其数学等价的「平移均值音分似然」）、边界带平移 / 相邻半音距离比判决、
+用开发集系统 +12 cents 偏差做产品级校正（会把真实 C8 推出 21–108 拒识，并把
++30 cents 走音 A4 判成 A#4）。
 
 ### 2.2 关键文件地图
 
@@ -152,15 +163,17 @@ docs/plans/                             # 阶段实施计划（本文件所在�
 | --- | --- | --- | --- | --- | --- |
 | T0 | 推送 main 到 origin（先本地 bundle 备份） | P0 | 用户确认 | 无代码 | 运维（用户门控） |
 | T1 | 钢琴次谐波守卫拒触发（A#7/Bb7 家族）**已证伪 2026-11-10** | P1 | 无 | 原型 + 证伪报告（产品零改动） | 研究原型 |
-| T2 | 钢琴低/中音区边界半音稳健判决 | P1 | 与 T1 串行 | `app/piano/recognizer.py` | 算法+产品 |
+| T2 | 钢琴低/中音区边界半音稳健判决 **已证伪 2026-11-10** | P1 | 与 T1 串行 | 原型 + 证伪报告（产品零改动） | 研究原型 |
 | T3 | pYIN 式多帧时序原型（大方向，允许证伪） | P2 | T1/T2 结论 | 新 prototype 脚本 | 研究原型 |
 | T4 | Guitar-TECHS P1 和弦分段策略 + 合法 manifest | P1 | 无 | 新 `prepare_guitar_techs_manifest.py` + 测试 | 数据工程 |
 | T5 | 和弦跨演奏者泛化改进（development 实验） | P1 | T4（仅最终新测试） | `app/evaluation/cqt_chord.py`、`app/chord/*` | 算法+产品 |
 | T6 | 首次 stable 延迟 656→500 ms + 浏览器→paint 统一指标 | P1 | 无 | `app/realtime/chord_stabilizer.py`、前端打点 | 算法+前端 |
 | T7 | 工程收敛（sample_rate 防护 / CORS·WSS / 健康检查 / schema 守卫） | P2 | 无 | `app/main.py`、`app/api/*`、`Frontend/src/config` | 工程 |
 
-并行建议：T1 已证伪且产品零改动，T2 可直接开始（仍按 6 节协议建自己的分支）；T4 与 T2/T6 可并行；
-T5 开发集部分可立即开始，最终 holdout 新测试等 T4；T7 任意时间；T0 随时可做但需用户点头。
+并行建议：T1、T2 均已证伪且产品零改动；T3 可开始（单窗阈值/谱峰类方向至此全部证伪，
+多帧时序是剩余大方向）；T4 与 T3/T6 可并行；T5 开发集部分可立即开始，最终 holdout
+新测试等 T4；T7 任意时间；T0 随时可做但需用户点头。继续攻 A#7/Bb7 前须按 3.3 节
+建立全新的未见高音样本集。
 
 ## 5. 任务详述
 
@@ -198,8 +211,16 @@ T5 开发集部分可立即开始，最终 holdout 新测试等 T4；T7 任意�
 
 ### T2：钢琴低/中音区边界半音稳健判决
 
-- 背景：4 个低/中音区失败是历史钢琴走音下的 ±10 cents 类错误，硬"最近键"判决在半音边界
-  （±50 cents）不稳。目标是把频率→MIDI 的判决做得更稳健，而不是把 #/b 混淆合法化。
+> **状态：已证伪（2026-11-10，分支 `codex/piano-boundary-decision`）。**
+> 低/中音区 5 条失败中 0 条落在期望键 ±65 cents 判决边界内，失败发生在 f0 估计阶段
+> （相邻弦共振、低八度/次谐波锁错、pp 拒识）；51 个判决规则无一满足验收，
+> 有收益的规则都破坏 C8 覆盖与既有夹具。按验收条款提交证伪报告、产品零改动，
+> 不做 holdout v2 A/B。完整证据与复现命令见
+> `docs/experiments/stage4/piano-boundary-decision-prototype/README.md`。**不要重做本任务。**
+
+- 背景（原假设，已被证伪）：4 个低/中音区失败是历史钢琴走音下的 ±10 cents 类错误，
+  硬"最近键"判决在半音边界（±50 cents）不稳。目标是把频率→MIDI 的判决做得更稳健，
+  而不是把 #/b 混淆合法化。诊断结论见 2.1 节与上述证伪报告。
 - 范围：`Backend/app/piano/recognizer.py`、`Backend/tests/test_piano.py`；
   如需时序信息只能复用既有钢琴稳定器语义，不改其状态机定义。
 - 方法：先诊断这 4 个样本检测频率与真实 MIDI 的音分距离分布；候选方案如
@@ -323,9 +344,10 @@ T5 开发集部分可立即开始，最终 holdout 新测试等 T4；T7 任意�
 
 ## 9. 完成定义（整个计划收口）
 
-- T1 已于 2026-11-10 证伪并入库证伪报告；剩余 T2/T3 至少一条路线让钢琴 holdout accuracy
-  相对 `0.6970` 有可复现提升，且失败清单缩短；若全部证伪，更新论文"已知问题"。
-  继续攻 A#7/Bb7 前需按 3.3 节建立全新的、预测前固定选择规则的未见高音样本集。
+- T1、T2 均已于 2026-11-10 证伪并入库证伪报告（产品零改动）；剩余 **T3（pYIN 式多帧时序）**
+  是唯一未试的钢琴大方向，或按 3.3 节建立全新的、预测前固定选择规则的未见高音样本集后
+  再攻 A#7/Bb7。若 T3 也证伪，提交证伪报告并更新论文「已知问题」，不得把 holdout accuracy
+  `0.6970` 写成已达标。
 - T4+T5 产出 Guitar-TECHS holdout 上的一次正式 Macro-F1 结果（无论通过与否都保留）。
 - T6 后端 P95 < 500 ms 且拒识不降；统一端到端指标脚本可复现。
 - T7 项全部有测试与文档。
