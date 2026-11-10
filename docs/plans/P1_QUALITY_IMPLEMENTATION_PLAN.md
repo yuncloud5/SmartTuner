@@ -222,6 +222,12 @@ T5 开发集部分可立即开始，最终 holdout 新测试等 T4；T7 任意�
 - 背景：`experiments/datasets/guitar-techs-14963133-p1-holdout/` 目前只有
   `PROVENANCE.md` + `dataset_metadata.json`（16 个 wav 音频在库内但被 gitignore）。上游 MIDI 是
   逐弦 note-on 而非齐奏 onset，上游声明 ≤100 ms 失配；没有分段策略就产不出 schema 合法 manifest。
+- 数据位置（2026-11-10 核实）：完整二进制（8 个 wav + 8 个 midi，约 116 MB）在
+  `.worktrees/phase0-baseline-audit/experiments/datasets/guitar-techs-14963133-p1-holdout/`，
+  已抽样校验 `micamp_Set1_maj.wav` 的 SHA256 与元数据一致；主库目录只有元数据两件。
+  执行时先把二进制复制进主库数据集目录并逐文件校验 SHA256（**无需**重新下载 982 MB 上游包），
+  或让脚本直接读取 phase0 路径但在 manifest 中记录实际音频身份。主库 `dataset_metadata.json`
+  为 CRLF 行尾、phase0 为 LF，内容一致，以主库版本为准。
 - 范围：新 `Backend/scripts/prepare_guitar_techs_manifest.py`、新 `Backend/tests/test_guitar_techs_dataset.py`；
   如严格模式校验器确需扩展才动 `Backend/app/evaluation/manifest.py`。
 - 方法：
