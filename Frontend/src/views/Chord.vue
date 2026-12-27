@@ -4,7 +4,8 @@
       <RouterLink to="/">吉他调音</RouterLink><span>｜</span>
       <RouterLink to="/piano">钢琴单音</RouterLink><span>｜</span>
       <RouterLink to="/chord">和弦识别</RouterLink><span>｜</span>
-      <RouterLink to="/practice">和弦练习</RouterLink>
+      <RouterLink to="/practice/piano">钢琴练习</RouterLink><span>｜</span>
+      <RouterLink to="/practice/guitar">吉他练习</RouterLink>
     </nav>
     <h1>实时和弦识别</h1>
     <p>当前基线支持十二个根音的大小三和弦，共 24 类。</p>
@@ -13,7 +14,7 @@
     </p>
 
     <p class="connection-state" aria-live="polite">连接状态：{{ connectionText }}</p>
-    <el-button v-if="!connected" type="primary" :loading="connecting" @click="start">
+    <el-button v-if="!connected" type="primary" :loading="connecting" @click="startRecognition">
       {{ connecting ? '连接中...' : '开始识别' }}
     </el-button>
     <el-button v-else type="danger" @click="stop">停止识别</el-button>
@@ -47,122 +48,30 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onUnmounted, ref } from 'vue'
+import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
-import { ChordWebSocket } from '@/api/chord_websocket'
-import { MicrophoneCapture } from '@/audio/microphone'
-import { buildBackendWebSocketUrl } from '@/config/backend'
+import { useLocalGuitar } from '@/composables/useLocalGuitar'
 import { useChordStore } from '@/stores/chord'
 import type { ChordQuality } from '@/types/chord'
 
 const store = useChordStore()
-const connected = ref(false)
-const connecting = ref(false)
-const error = ref<string | null>(null)
-let microphone: MicrophoneCapture | null = null
-let websocket: ChordWebSocket | null = null
-let lifecycleVersion = 0
-
-const connectionText = computed(() => connected.value ? '已连接' : connecting.value ? '连接中' : '未连接')
+const { connected, connecting, error, start, stop } = useLocalGuitar('chord', result => store.apply(result), () => store.reset())
+const connectionText = computed(() => connected.value ? '浏览器本地识别中' : connecting.value ? '启动中' : '未启动')
 const stableChordText = computed(() => store.isReady ? chordText(store.root, store.quality) : '未形成稳定和弦')
 const signalStateText = computed(() => ({ stable: '稳定', unstable: '不稳定', silence: '静音' }[store.signalState]))
 const rejectionText = computed(() => ({
-  ambiguous: '候选过于接近',
-  low_confidence: '置信度不足',
-  low_chord_tone_ratio: '和弦组成音占比不足',
-  low_spectral_energy: '有效频谱能量不足',
+  ambiguous: '候选过于接近', low_confidence: '置信度不足',
+  low_chord_tone_ratio: '和弦组成音不足', low_spectral_energy: '有效频谱能量不足',
+  low_similarity: '与模板相似度不足',
 }[store.rejectionReason] ?? ''))
 
 function qualityText(quality: ChordQuality | undefined): string {
   return quality === 'major' ? '大三和弦' : quality === 'minor' ? '小三和弦' : ''
 }
-
 function chordText(root: string, quality: ChordQuality | undefined): string {
-  return root && quality ? `${root} ${qualityText(quality)}` : '未形成稳定和弦'
+  return root && quality ? root + ' ' + qualityText(quality) : '未形成稳定和弦'
 }
-
-async function start(): Promise<void> {
-  if (connecting.value || connected.value || microphone !== null || websocket !== null) return
-  const version = ++lifecycleVersion
-  connecting.value = true
-  error.value = null
-  try {
-    // Deployment configuration is deterministic, so validate it before
-    // opening a privacy-sensitive microphone permission prompt.
-    const websocketUrl = new URL(buildBackendWebSocketUrl('/ws/chord'))
-    const currentMicrophone = new MicrophoneCapture()
-    let currentWebSocket: ChordWebSocket | null = null
-    microphone = currentMicrophone
-    const sampleRate = await currentMicrophone.start((frame) => {
-      if (version === lifecycleVersion && microphone === currentMicrophone) {
-        currentWebSocket?.sendAudio(frame)
-      }
-    })
-    if (version !== lifecycleVersion || microphone !== currentMicrophone) {
-      await currentMicrophone.stop()
-      return
-    }
-
-    websocketUrl.searchParams.set('sample_rate', String(sampleRate))
-    currentWebSocket = new ChordWebSocket(websocketUrl.toString())
-    websocket = currentWebSocket
-    currentWebSocket.onMessage((data) => {
-      if (version !== lifecycleVersion || websocket !== currentWebSocket) return
-      if ('error' in data) {
-        void failSession(data.error, currentWebSocket)
-        return
-      }
-      store.apply(data)
-    })
-    currentWebSocket.onError(() => {
-      void failSession('和弦识别连接异常，请检查后端服务后重试', currentWebSocket)
-    })
-    currentWebSocket.onClose(() => {
-      void failSession('和弦识别连接已意外断开，请重新开始识别', currentWebSocket)
-    })
-    await currentWebSocket.connect()
-    if (version !== lifecycleVersion || websocket !== currentWebSocket) return
-    connected.value = true
-  } catch (cause) {
-    if (version === lifecycleVersion) {
-      error.value = cause instanceof Error ? cause.message : '无法启动和弦识别'
-      lifecycleVersion++
-      await releaseResources()
-    }
-  } finally {
-    if (version === lifecycleVersion) connecting.value = false
-  }
-}
-
-async function releaseResources(): Promise<void> {
-  // Drop references first so an explicit socket close cannot recursively run
-  // the remote-close cleanup path.
-  const currentWebSocket = websocket
-  const currentMicrophone = microphone
-  websocket = null
-  microphone = null
-  connected.value = false
-  connecting.value = false
-  // Shared Pinia state must be cleared before awaiting device shutdown.  A
-  // delayed stop from an unmounted view must not erase a newer view's result.
-  store.reset()
-  currentWebSocket?.close()
-  await currentMicrophone?.stop()
-}
-
-async function failSession(message: string, source: ChordWebSocket): Promise<void> {
-  if (websocket !== source) return
-  error.value = message
-  lifecycleVersion++
-  await releaseResources()
-}
-
-async function stop(): Promise<void> {
-  lifecycleVersion++
-  await releaseResources()
-}
-
-onUnmounted(() => { void stop() })
+function startRecognition(): void { void start() }
 </script>
 
 <style scoped>

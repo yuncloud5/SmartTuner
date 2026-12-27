@@ -4,11 +4,12 @@
       <RouterLink to="/">吉他调音</RouterLink><span>｜</span>
       <RouterLink to="/piano">钢琴单音</RouterLink><span>｜</span>
       <RouterLink to="/chord">和弦识别</RouterLink><span>｜</span>
-      <RouterLink to="/practice">和弦练习</RouterLink>
+      <RouterLink to="/practice/piano">钢琴练习</RouterLink><span>｜</span>
+      <RouterLink to="/practice/guitar">吉他练习</RouterLink>
     </nav>
 
-    <h1>和弦练习</h1>
-    <p class="privacy-boundary" role="note">识别仅实时发送到本地配置的服务；练习历史仅保存在此浏览器，不保存音频、PCM 或设备信息。</p>
+    <h1>吉他和弦练习</h1>
+    <p class="privacy-boundary" role="note">音频在浏览器本地识别；练习历史仅保存在此浏览器，不保存音频、PCM 或设备信息。</p>
 
     <section class="preset-panel" aria-labelledby="preset-title">
       <h2 id="preset-title">选择练习</h2>
@@ -39,7 +40,7 @@
         data-testid="cancel-connecting"
         type="warning"
         @click="cancelConnecting"
-      >取消连接</el-button>
+      >取消启动</el-button>
       <el-button
         v-else-if="isFinalSettlement"
         data-testid="settling-practice"
@@ -133,40 +134,37 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted } from 'vue'
 import { RouterLink } from 'vue-router'
-import { ChordWebSocket } from '@/api/chord_websocket'
-import { MicrophoneCapture } from '@/audio/microphone'
-import { buildBackendWebSocketUrl } from '@/config/backend'
+import { useLocalGuitar } from '@/composables/useLocalGuitar'
 import { PRACTICE_PRESETS } from '@/practice/presets'
 import { PRACTICE_TIMING } from '@/practice/session'
 import { usePracticeStore } from '@/stores/practice'
 import type { PracticePreset, PracticeTargetStatus } from '@/practice/types'
 
 const store = usePracticeStore()
-const connected = ref(false)
-const connecting = ref(false)
-const error = ref<string | null>(null)
-let microphone: MicrophoneCapture | null = null
-let websocket: ChordWebSocket | null = null
 let tickTimer: ReturnType<typeof setInterval> | null = null
-let lifecycleVersion = 0
+const { connected, connecting, error, start: startAudio, stop: stopAudio } = useLocalGuitar('chord', data => {
+  store.applyRecognition({ recognized: data.recognized, signalState: data.signal_state, label: data.recognized ? data.label : null })
+  handlePracticeUpdate()
+}, () => {
+  // 异常或退出时清除尚未完成的练习，已结算的结果继续显示。
+  if (store.session && store.session.finishedAtMs === null) {
+    clearTickTimer()
+    store.stop()
+  }
+})
 
 const presetSelectionDisabled = computed(() => connecting.value || (store.session !== null && store.phase !== 'exercise_completed'))
-const isFinalSettlement = computed(() => (
-  store.session?.finishedAtMs !== null && store.phase === 'current_chord_completed'
-))
+const isFinalSettlement = computed(() => store.session?.finishedAtMs != null && store.phase === 'current_chord_completed')
 const phaseText = computed(() => ({
-  idle: '待开始',
-  countdown: '倒计时',
-  recognizing: '识别中',
-  current_chord_completed: '当前和弦完成',
-  exercise_completed: '练习结束',
+  idle: '待开始', countdown: '倒计时', recognizing: '识别中',
+  current_chord_completed: '当前和弦完成', exercise_completed: '练习结束',
 }[store.phase]))
 const countdownSeconds = computed(() => {
   const session = store.session
   if (!session) return 0
-  return Math.max(0, Math.ceil((PRACTICE_TIMING.countdownMs - (session.lastUpdatedAtMs - session.createdAtMs)) / 1_000))
+  return Math.max(0, Math.ceil((PRACTICE_TIMING.countdownMs - (session.lastUpdatedAtMs - session.createdAtMs)) / 1000))
 })
 const recognitionText = computed(() => chordSymbol(store.session?.currentRecognition?.label ?? null))
 const signalStateText = computed(() => ({ stable: '稳定', unstable: '不稳定', silence: '静音' }[store.session?.currentRecognition?.signalState ?? 'silence']))
@@ -189,140 +187,56 @@ const currentFeedback = computed(() => {
   if (!attempt) return ''
   if (session.finishedAtMs !== null) return '练习已完成，正在生成结果。'
   return attempt.status === 'timed_out' ? '当前和弦超时，准备下一目标。'
-    : attempt.status === 'skipped' ? '已跳过当前和弦，准备下一目标。'
-      : '目标已完成，准备下一目标。'
+    : attempt.status === 'skipped' ? '已跳过当前和弦，准备下一目标。' : '目标已完成，准备下一目标。'
 })
 const completedSession = computed(() => store.phase === 'exercise_completed' ? store.session : null)
 
 function chordSymbol(label: string | null | undefined): string {
   if (!label) return '未识别'
   const [root, quality] = label.split('_')
-  return quality === 'minor' ? `${root}m` : root
+  return quality === 'minor' ? root + 'm' : root
 }
 function difficultyText(difficulty: PracticePreset['difficulty']): string { return difficulty === 'advanced' ? '进阶' : '入门' }
 function attemptStatusText(status: PracticeTargetStatus): string {
   return ({ pending: '待开始', active: '进行中', success: '完成', timed_out: '超时', skipped: '已跳过' }[status])
 }
 function formatDuration(durationMs: number): string {
-  const totalSeconds = Math.max(0, Math.floor(durationMs / 1_000))
-  return `${Math.floor(totalSeconds / 60)}:${String(totalSeconds % 60).padStart(2, '0')}`
+  const seconds = Math.max(0, Math.floor(durationMs / 1000))
+  return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
 }
 function selectPreset(event: Event): void { store.selectPreset((event.target as HTMLSelectElement).value) }
-
 function clearTickTimer(): void {
   if (tickTimer !== null) clearInterval(tickTimer)
   tickTimer = null
 }
-function tick(version: number): void {
-  if (version !== lifecycleVersion) return
-  store.tick()
-  handlePracticeUpdate()
-}
 function handlePracticeUpdate(): void {
-  if (store.phase === 'exercise_completed') void releaseAllResources()
-  else if (store.session?.finishedAtMs !== null) void releaseAudioResources()
-}
-function beginTickTimer(version: number): void {
-  clearTickTimer()
-  tickTimer = setInterval(() => tick(version), 100)
-}
-
-async function releaseAudioResources(): Promise<void> {
-  // Detach ownership before close: an explicit close must not recursively enter remote-close handling.
-  const currentWebSocket = websocket
-  const currentMicrophone = microphone
-  websocket = null
-  microphone = null
-  connected.value = false
-  connecting.value = false
-  currentWebSocket?.close()
-  await currentMicrophone?.stop()
-}
-async function releaseAllResources(): Promise<void> {
-  clearTickTimer()
-  await releaseAudioResources()
-}
-function stopStoreIfActive(): void {
-  if (store.session !== null && store.phase !== 'exercise_completed') store.stop()
-}
-async function failSession(message: string, source?: ChordWebSocket): Promise<void> {
-  if (source && websocket !== source) return
-  error.value = message
-  lifecycleVersion += 1
-  // Stop synchronously before awaiting device shutdown; preserve a prior completed result during retry failure.
-  stopStoreIfActive()
-  await releaseAllResources()
-}
-
-async function start(): Promise<void> {
-  if (connecting.value || connected.value || microphone !== null || websocket !== null) return
-  const version = ++lifecycleVersion
-  connecting.value = true
-  error.value = null
-  try {
-    // Validate deterministic configuration before privacy-sensitive microphone permission.
-    const websocketUrl = new URL(buildBackendWebSocketUrl('/ws/chord'))
-    const currentMicrophone = new MicrophoneCapture()
-    let currentWebSocket: ChordWebSocket | null = null
-    microphone = currentMicrophone
-    const sampleRate = await currentMicrophone.start((frame) => {
-      if (version === lifecycleVersion && microphone === currentMicrophone) currentWebSocket?.sendAudio(frame)
-    })
-    if (version !== lifecycleVersion || microphone !== currentMicrophone) {
-      await currentMicrophone.stop()
-      return
-    }
-    websocketUrl.searchParams.set('sample_rate', String(sampleRate))
-    currentWebSocket = new ChordWebSocket(websocketUrl.toString())
-    websocket = currentWebSocket
-    currentWebSocket.onMessage((data) => {
-      if (version !== lifecycleVersion || websocket !== currentWebSocket) return
-      if ('error' in data) { void failSession(data.error, currentWebSocket); return }
-      store.applyRecognition({ recognized: data.recognized, signalState: data.signal_state, label: data.recognized ? data.label : null })
-      handlePracticeUpdate()
-    })
-    currentWebSocket.onError(() => { void failSession('和弦练习连接异常，请检查后端服务后重试', currentWebSocket) })
-    currentWebSocket.onClose(() => { void failSession('和弦练习连接已意外断开，请重新开始练习', currentWebSocket) })
-    await currentWebSocket.connect()
-    if (version !== lifecycleVersion || websocket !== currentWebSocket) return
-    // Countdown starts only after both microphone and websocket are ready.
-    store.start()
-    connected.value = true
-    beginTickTimer(version)
-  } catch (cause) {
-    if (version === lifecycleVersion) {
-      const message = cause instanceof Error ? cause.message : '无法启动和弦练习'
-      await failSession(message)
-    }
-  } finally {
-    if (version === lifecycleVersion) connecting.value = false
+  if (store.phase === 'exercise_completed') {
+    clearTickTimer()
+    void stopAudio()
+  } else if (store.session && store.session.finishedAtMs !== null && connected.value) {
+    // 最后一个目标结算后释放麦克风，计时器继续完成反馈阶段。
+    void stopAudio()
   }
 }
-async function stop(): Promise<void> {
-  lifecycleVersion += 1
+async function start(): Promise<void> {
+  if (connecting.value || connected.value) return
+  if (!await startAudio()) return
+  store.start()
   clearTickTimer()
-  stopStoreIfActive()
-  await releaseAudioResources()
+  tickTimer = setInterval(() => { store.tick(); handlePracticeUpdate() }, 100)
 }
-async function cancelConnecting(): Promise<void> {
-  if (!connecting.value) return
-  lifecycleVersion += 1
-  error.value = null
-  // store.start() has not happened yet; preserve any older completed result during a cancelled retry.
-  await releaseAudioResources()
+async function stop(): Promise<void> {
+  clearTickTimer()
+  store.stop()
+  await stopAudio()
 }
-function skip(): void {
-  store.skip()
-  handlePracticeUpdate()
-}
+function cancelConnecting(): void { void stopAudio() }
+function skip(): void { store.skip(); handlePracticeUpdate() }
 
 onMounted(() => store.loadHistory())
 onUnmounted(() => {
-  lifecycleVersion += 1
   clearTickTimer()
-  // Unmount has no visible result to preserve; a final settlement is already idempotently persisted by stop().
   if (store.session !== null) store.stop()
-  void releaseAudioResources()
 })
 </script>
 

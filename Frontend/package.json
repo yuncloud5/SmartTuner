@@ -12,6 +12,9 @@
     "bundle:check": "node scripts/check-bundle-size.mjs",
     "preview": "vite preview",
     "test": "vitest run",
+    "test:browser:piano": "node scripts/piano-browser-smoke.mjs",
+    "test:browser:guitar": "node scripts/guitar-browser-smoke.mjs",
+    "test:browser:camera": "node scripts/camera-browser-smoke.mjs",
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
@@ -25,6 +28,7 @@
     "@vitest/coverage-v8": "4.1.12",
     "@vue/test-utils": "2.4.11",
     "jsdom": "29.1.1",
+    "tsx": "^4.23.16",
     "typescript": "^5.9.3",
     "vite": "^8.3.5",
     "vitest": "4.1.12",

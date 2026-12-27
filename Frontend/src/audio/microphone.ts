@@ -8,7 +8,8 @@ const microphoneProcessorUrl = new URL(
 /**
  * 浏览器麦克风采集器。
  *
- * 将麦克风输入转为单声道 Float32 PCM 帧，供 WebSocket 实时发送。
+ * 将麦克风输入转为单声道 Float32 PCM 帧。
+ * 调用方决定将帧交给本地分析器还是 WebSocket 客户端。
  */
 export class MicrophoneCapture {
   private stream: MediaStream | null = null

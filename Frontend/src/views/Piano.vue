@@ -1,6 +1,6 @@
 <template>
   <main class="piano-view">
-    <nav><RouterLink to="/">吉他调音</RouterLink> <span>｜</span> <RouterLink to="/piano">钢琴单音</RouterLink> <span>｜</span> <RouterLink to="/chord">和弦识别</RouterLink> <span>｜</span> <RouterLink to="/practice">和弦练习</RouterLink></nav>
+    <nav><RouterLink to="/">吉他调音</RouterLink> <span>｜</span> <RouterLink to="/piano">钢琴单音</RouterLink> <span>｜</span> <RouterLink to="/chord">和弦识别</RouterLink> <span>｜</span> <RouterLink to="/practice/piano">钢琴练习</RouterLink> <span>｜</span> <RouterLink to="/practice/guitar">吉他练习</RouterLink></nav>
     <h1>钢琴单音识别</h1>
     <p>识别 A0 至 C8 的单个琴键；每次请只弹一个琴键。</p>
     <p class="mode-boundary" role="note">
@@ -21,106 +21,23 @@
 </template>
 
 <script setup lang="ts">
-import { onUnmounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
-import { MicrophoneCapture } from '@/audio/microphone'
-import { PianoWebSocket } from '@/api/piano_websocket'
-import { buildBackendWebSocketUrl } from '@/config/backend'
+import { useLocalPiano } from '@/composables/useLocalPiano'
+import type { PianoObservation } from '@/audio/piano/pianoStream'
 import { isPianoSilenceResponse } from '@/types/piano'
 import PianoKeyboard from '@/components/PianoKeyboard.vue'
 import { usePianoStore } from '@/stores/piano'
 
 const store = usePianoStore()
-const connected = ref(false)
-const connecting = ref(false)
-const error = ref<string | null>(null)
-let microphone: MicrophoneCapture | null = null
-let websocket: PianoWebSocket | null = null
-let lifecycleVersion = 0
 
-async function start(): Promise<void> {
-  if (connecting.value || connected.value) return
-  const version = ++lifecycleVersion
-  connecting.value = true
-  error.value = null
-  try {
-    // Reject invalid deployment configuration before acquiring microphone access.
-    const websocketUrl = new URL(buildBackendWebSocketUrl('/ws/piano'))
-    const currentMicrophone = new MicrophoneCapture()
-    let currentWebSocket: PianoWebSocket | null = null
-    microphone = currentMicrophone
-    const sampleRate = await currentMicrophone.start((frame) => {
-      // A late callback from an older capture must never feed a newer socket.
-      if (version === lifecycleVersion && microphone === currentMicrophone) {
-        currentWebSocket?.sendAudio(frame)
-      }
-    })
-    if (version !== lifecycleVersion || microphone !== currentMicrophone) {
-      await currentMicrophone.stop()
-      return
-    }
-
-    websocketUrl.searchParams.set('sample_rate', String(sampleRate))
-    currentWebSocket = new PianoWebSocket(websocketUrl.toString())
-    websocket = currentWebSocket
-    currentWebSocket.onMessage((data) => {
-      if (websocket !== currentWebSocket) return
-      if ('error' in data) {
-        void failSession(data.error, currentWebSocket)
-        return
-      }
-      if (isPianoSilenceResponse(data)) { store.markSilence(data.clear_display); return }
-      if (data.signal_state === 'unstable') {
-        store.markUnstable(data)
-        return
-      }
-      store.update(data)
-    })
-    currentWebSocket.onError(() => {
-      void failSession('钢琴识别连接异常，请检查后端服务后重试', currentWebSocket)
-    })
-    currentWebSocket.onClose(() => {
-      void failSession('钢琴识别连接已意外断开，请重新开始识别', currentWebSocket)
-    })
-    await currentWebSocket.connect()
-    if (version !== lifecycleVersion || websocket !== currentWebSocket) return
-    connected.value = true
-  } catch (cause) {
-    if (version === lifecycleVersion) {
-      error.value = cause instanceof Error ? cause.message : '无法启动钢琴识别'
-      lifecycleVersion++
-      await releaseResources()
-    }
-  } finally {
-    if (version === lifecycleVersion) connecting.value = false
-  }
+// 只有稳定结果更新主读数，短静音保留最近一次读数。
+function showResult(data: PianoObservation): void {
+  if (isPianoSilenceResponse(data)) store.markSilence(data.clear_display)
+  else if (data.signal_state === 'unstable') store.markUnstable(data)
+  else store.update(data)
 }
 
-async function releaseResources(): Promise<void> {
-  // 清理前先摘除引用，让显式 close 触发的回调不会递归进入异常清理。
-  const currentWebSocket = websocket
-  const currentMicrophone = microphone
-  websocket = null
-  microphone = null
-  currentWebSocket?.close()
-  await currentMicrophone?.stop()
-  connected.value = false
-  connecting.value = false
-  store.reset()
-}
-
-async function failSession(message: string, source: PianoWebSocket): Promise<void> {
-  if (websocket !== source) return
-  error.value = message
-  lifecycleVersion++
-  await releaseResources()
-}
-
-async function stop(): Promise<void> {
-  lifecycleVersion++
-  await releaseResources()
-}
-onUnmounted(() => { void stop() })
+const { connected, connecting, error, start, stop } = useLocalPiano(showResult, () => store.reset())
 </script>
 
 <style scoped>

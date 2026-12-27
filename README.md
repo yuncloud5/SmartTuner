@@ -2,12 +2,22 @@
 
 ## 基于公开时序音频特征的智能乐器（吉他/钢琴）调音与和弦练习辅助系统
 
-SmartTuner 是一个面向吉他与钢琴学习者的网页端音频分析系统。当前集成分支已提供吉他实时调音、钢琴单音识别、24 类大/小三和弦识别，以及本地化的和弦练习闭环（预设、评分、历史和实时页面）。代码、自动化测试和合成 HTTP/WebSocket 链路正在推进；真实浏览器流程、真实麦克风和真实乐器声学验收仍待执行，不能由自动化结果外推。
+SmartTuner 是一个面向吉他与钢琴学习者的网页端音频分析系统。钢琴单音与练习、吉他调音、24 类大小三和弦识别及吉他练习均在浏览器本地运行。
+
+## 当前运行方式
+
+在 `Frontend` 目录执行 `npm.cmd run dev`，打开终端显示的地址即可。核心音频功能无需启动 FastAPI，麦克风需要 localhost 或 HTTPS 和浏览器授权。Python 后端保留用于独立评测及兼容接口。
+
+运行 `npm.cmd test` 和 `npm.cmd run build` 验证前端。生产构建后可执行 `npm.cmd run test:browser:guitar` 与 `npm.cmd run test:browser:piano`，使用 Chrome 虚拟麦克风检查页面。真实乐器和跨浏览器声学验收仍需单独进行。AR 视觉引导尚未实现。
+
+吉他实现说明见 [吉他浏览器本地识别开发导读](docs/吉他浏览器本地识别开发导读.md)。下方保留历史阶段记录，其中的 WebSocket 流程属于早期实现。
+
+开发记录和学习记录统一见[项目记录索引](docs/records/README.md)。
 
 第一次阅读代码时，先看 [SmartTuner 从零实现导读](docs/IMPLEMENTATION_GUIDE.md)；新电脑安装见[从零安装说明](docs/INSTALLATION.md)，阶段范围与验收条件见 [PROJECT_PLAN.md](PROJECT_PLAN.md)。
 
-本轮集成实施记录见 [docs/IMPLEMENTATION_LOG_2026-09-12.md](docs/IMPLEMENTATION_LOG_2026-09-12.md) 和
-[2026-09-16 续推进记录](docs/IMPLEMENTATION_LOG_2026-09-16.md)，其中记录了功能调用链、协议边界、验证结果和真实设备暂不验收的范围。
+本轮集成实施记录见 [docs/records/development/IMPLEMENTATION_LOG_2026-09-12.md](docs/records/development/IMPLEMENTATION_LOG_2026-09-12.md) 和
+[2026-09-16 续推进记录](docs/records/development/IMPLEMENTATION_LOG_2026-09-16.md)，其中记录了功能调用链、协议边界、验证结果和真实设备暂不验收的范围。
 
 ## 2026-09-16 续推进快照
 

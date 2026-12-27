@@ -1,5 +1,13 @@
 # SmartTuner 项目进度、实施记录与路线图
 
+## 2026-12-27｜摄像头预览与生命周期
+
+- 在 `/practice/piano` 增加可选摄像头预览。仅申请视频，画面留在浏览器内。
+- 支持开启、取消、关闭、权限与设备错误提示、断开处理和退出页面释放轨道。迟到的授权结果会被释放。
+- 新鲜验证通过前端 27 个测试文件、167 项测试、类型检查、生产构建及资源预算。Chrome 虚拟摄像头预览、关闭、重启与路由退出检查通过。
+- 真实摄像头、权限弹窗和 Edge 实机检查仍待完成。人工校准、坐标映射及 Canvas 提示尚未实现。
+- 详见[开发记录](docs/records/development/IMPLEMENTATION_LOG_2026-12-27.md)。
+
 ## 最新固化快照（2026-11-10 第二轮）：按 P1 计划执行 T2，「边界半音不稳」前提证伪
 
 在 `codex/piano-boundary-decision` 上执行 P1 计划 T2（钢琴低/中音区边界半音稳健判决）。
@@ -166,7 +174,7 @@ Python 3.11 虚拟环境（门禁脚本优先使用项目 `.venv`，否则回退
 `main` 未被直接修改。新增共享 `Frontend/src/audio/pcm.ts`，三类 WebSocket 客户端现在
 都通过 `encodeFloat32LittleEndian()` 显式编码 little-endian PCM，并精确保留传入
 `Float32Array` 子视图；详细编写过程见
-[2026-09-16 续推进记录](docs/IMPLEMENTATION_LOG_2026-09-16.md)。
+[2026-09-16 续推进记录](docs/records/development/IMPLEMENTATION_LOG_2026-09-16.md)。
 
 本轮新鲜验证：后端 `627 passed, 6 warnings`；前端 18 个测试文件、146 项通过；前端
 覆盖率 Statements `87.66%`、Branches `82.42%`、Functions `88.44%`、Lines `89.31%`；
@@ -188,7 +196,7 @@ UI paint 和连续实机运行仍为 `PENDING`。
 - 修复 `scripts/run_stage6_gate.ps1`：生命周期模式在没有项目 `.venv` 时可以使用系统 Python；正式完整门禁仍要求 Python 3.11 精确开发锁。
 - 收敛三条 WebSocket 的 PCM 解码、有限值校验和 1024-sample hop 拆分；增加吉他/钢琴响应的运行时 schema 守卫。
 - 将浏览器采集从 `ScriptProcessorNode` 迁移到 `AudioWorkletNode`，Worklet 以独立静态资源发布并保留固定 PCM 帧聚合、失败回滚和清理测试。
-- 新增 [本轮集成实施记录](docs/IMPLEMENTATION_LOG_2026-09-12.md)，记录功能、调用链、协议边界和验证证据。
+- 新增 [本轮集成实施记录](docs/records/development/IMPLEMENTATION_LOG_2026-09-12.md)，记录功能、调用链、协议边界和验证证据。
 
 ### 本轮新鲜验证
 

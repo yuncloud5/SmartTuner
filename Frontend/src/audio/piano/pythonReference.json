@@ -1,0 +1,118 @@
+[
+  {
+    "sampleRate": 16000,
+    "midi": 21,
+    "cents": 0,
+    "harmonics": [
+      1.0
+    ],
+    "length": 4096,
+    "python": {
+      "midi": 21,
+      "frequency": 27.6,
+      "cents": 6.28
+    }
+  },
+  {
+    "sampleRate": 44100,
+    "midi": 40,
+    "cents": -8,
+    "harmonics": [
+      1.0,
+      0.4,
+      0.2
+    ],
+    "length": 11264,
+    "python": {
+      "midi": 40,
+      "frequency": 82.1,
+      "cents": -6.52
+    }
+  },
+  {
+    "sampleRate": 44100,
+    "midi": 60,
+    "cents": 0,
+    "harmonics": [
+      1.0
+    ],
+    "length": 11264,
+    "python": {
+      "midi": 60,
+      "frequency": 261.8,
+      "cents": 1.12
+    }
+  },
+  {
+    "sampleRate": 48000,
+    "midi": 69,
+    "cents": 0,
+    "harmonics": [
+      1.0
+    ],
+    "length": 12288,
+    "python": {
+      "midi": 69,
+      "frequency": 440.1,
+      "cents": 0.39
+    }
+  },
+  {
+    "sampleRate": 48000,
+    "midi": 72,
+    "cents": 12,
+    "harmonics": [
+      1.0,
+      0.5,
+      0.2
+    ],
+    "length": 12288,
+    "python": {
+      "midi": 72,
+      "frequency": 527.0,
+      "cents": 12.36
+    }
+  },
+  {
+    "sampleRate": 48000,
+    "midi": 84,
+    "cents": 0,
+    "harmonics": [
+      1.0
+    ],
+    "length": 12288,
+    "python": {
+      "midi": 84,
+      "frequency": 1046.8,
+      "cents": 0.5
+    }
+  },
+  {
+    "sampleRate": 48000,
+    "midi": 96,
+    "cents": 0,
+    "harmonics": [
+      1.0
+    ],
+    "length": 12288,
+    "python": {
+      "midi": 96,
+      "frequency": 2093.0,
+      "cents": 0.0
+    }
+  },
+  {
+    "sampleRate": 96000,
+    "midi": 108,
+    "cents": 0,
+    "harmonics": [
+      1.0
+    ],
+    "length": 24576,
+    "python": {
+      "midi": 108,
+      "frequency": 4186.0,
+      "cents": -0.0
+    }
+  }
+]

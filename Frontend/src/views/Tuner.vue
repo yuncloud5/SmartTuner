@@ -1,6 +1,6 @@
 <template>
   <div class="tuner-view">
-    <nav><RouterLink to="/">吉他调音</RouterLink> <span>｜</span> <RouterLink to="/piano">钢琴单音</RouterLink> <span>｜</span> <RouterLink to="/chord">和弦识别</RouterLink> <span>｜</span> <RouterLink to="/practice">和弦练习</RouterLink></nav>
+    <nav><RouterLink to="/">吉他调音</RouterLink> <span>｜</span> <RouterLink to="/piano">钢琴单音</RouterLink> <span>｜</span> <RouterLink to="/chord">和弦识别</RouterLink> <span>｜</span> <RouterLink to="/practice/piano">钢琴练习</RouterLink> <span>｜</span> <RouterLink to="/practice/guitar">吉他练习</RouterLink></nav>
     <h1>SmartTuner - 智能乐器调音器</h1>
 
     <div v-if="!isConnected" class="connection-status">
@@ -26,18 +26,15 @@
           </label>
         </div>
       </section>
-      <el-button type="primary" @click="connectWebSocket" :loading="connecting">
-        {{ connecting ? '连接中...' : '开始调音' }}
+      <el-button type="primary" @click="startTuning" :loading="connecting">
+        {{ connecting ? '启动中...' : '开始调音' }}
       </el-button>
       <p v-if="connectionError" class="error-message">{{ connectionError }}</p>
     </div>
     
     <div v-else class="tuner-content">
-      <el-button type="danger" @click="disconnectWebSocket">停止调音</el-button>
+      <el-button type="danger" @click="disconnectTuning">停止调音</el-button>
       <p class="active-targets">本次目标（1→6）：{{ activeTargetNotes.join(' · ') }}</p>
-      <el-alert v-if="reconnecting" type="warning" :closable="false">
-        连接中断，正在自动重连；如需结束本次会话，请点击“停止调音”
-      </el-alert>
       
       <div class="tuner-display">
         <NoteDisplay />
@@ -64,216 +61,54 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch, onUnmounted } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useTunerStore } from '@/stores/tuner'
-import { TunerWebSocket } from '@/api/websocket'
-import { buildBackendWebSocketUrl } from '@/config/backend'
+import { useLocalGuitar } from '@/composables/useLocalGuitar'
 import { isSilenceResponse } from '@/types/tuner'
-import { MicrophoneCapture } from '@/audio/microphone'
+import type { LocalTuningResult } from '@/audio/local/guitarTuner'
 import NoteDisplay from '@/components/NoteDisplay.vue'
 import PitchMeter from '@/components/PitchMeter.vue'
 
 const tunerStore = useTunerStore()
-const isConnected = ref(false)
-const connecting = ref(false)
-const reconnecting = ref(false)
-const connectionError = ref<string | null>(null)
-
 type TuningPreset = 'standard' | 'drop_d' | 'open_g' | 'custom'
-
 const tuningPresets: Record<Exclude<TuningPreset, 'custom'>, string[]> = {
   standard: ['E4', 'B3', 'G3', 'D3', 'A2', 'E2'],
   drop_d: ['E4', 'B3', 'G3', 'D3', 'A2', 'D2'],
-  open_g: ['D4', 'B3', 'G3', 'D3', 'G2', 'D2']
+  open_g: ['D4', 'B3', 'G3', 'D3', 'G2', 'D2'],
 }
 const customTuningStorageKey = 'smarttuner.custom-target-notes'
-const noteOptions = [1, 2, 3, 4, 5]
-  .flatMap((octave) => ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
-    .map((pitchClass) => `${pitchClass}${octave}`))
+const noteOptions = [1, 2, 3, 4, 5].flatMap(octave =>
+  ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'].map(pc => pc + octave))
 const selectedPreset = ref<TuningPreset>('standard')
 const customTargetNotes = ref<string[]>(loadCustomTargetNotes())
-const activeTargetNotes = computed(() => (
-  selectedPreset.value === 'custom'
-    ? customTargetNotes.value
-    : tuningPresets[selectedPreset.value]
-))
-
-let websocket: TunerWebSocket | null = null
-let microphone: MicrophoneCapture | null = null
-let lifecycleVersion = 0
+const activeTargetNotes = computed(() =>
+  selectedPreset.value === 'custom' ? customTargetNotes.value : tuningPresets[selectedPreset.value])
 
 function loadCustomTargetNotes(): string[] {
   try {
-    const savedValue = localStorage.getItem(customTuningStorageKey)
-    const parsedValue: unknown = savedValue ? JSON.parse(savedValue) : null
-    if (
-      Array.isArray(parsedValue)
-      && parsedValue.length === 6
-      && parsedValue.every((note) => typeof note === 'string' && noteOptions.includes(note))
-    ) {
-      return parsedValue
-    }
-  } catch {
-    // 损坏的本地配置不影响本次调音，回退到标准调弦。
-  }
+    const saved: unknown = JSON.parse(localStorage.getItem(customTuningStorageKey) ?? 'null')
+    if (Array.isArray(saved) && saved.length === 6 && saved.every(n => typeof n === 'string' && noteOptions.includes(n))) return saved
+  } catch { /* 存储不可用时使用标准调弦。 */ }
   return [...tuningPresets.standard]
 }
-
 function persistCustomTuning(): void {
-  try {
-    localStorage.setItem(customTuningStorageKey, JSON.stringify(customTargetNotes.value))
-  } catch {
-    // 存储不可用时保留本次页面会话中的配置。
-  }
+  try { localStorage.setItem(customTuningStorageKey, JSON.stringify(customTargetNotes.value)) } catch { /* 保留当前会话配置。 */ }
 }
+watch(selectedPreset, preset => { if (preset === 'custom') persistCustomTuning() })
 
-watch(selectedPreset, (preset) => {
-  if (preset === 'custom') persistCustomTuning()
-})
-
-// 连接WebSocket
-const connectWebSocket = async () => {
-  // 麦克风授权期间 websocket 尚未创建，仍需阻止重复点击开启第二个会话。
-  if (
-    connecting.value
-    || isConnected.value
-    || reconnecting.value
-    || websocket !== null
-    || microphone !== null
-  ) {
-    return
-  }
-  const version = ++lifecycleVersion
-  connecting.value = true
-  connectionError.value = null
-  
-  try {
-    // Validate deterministic deployment configuration before asking the user
-    // for microphone access. The query is added after the real sample rate is known.
-    const websocketUrl = new URL(buildBackendWebSocketUrl('/ws/tuner'))
-    const currentMicrophone = new MicrophoneCapture()
-    let currentWebSocket: TunerWebSocket | null = null
-    microphone = currentMicrophone
-    const sampleRate = await currentMicrophone.start((audioFrame) => {
-      if (version === lifecycleVersion && microphone === currentMicrophone) {
-        currentWebSocket?.sendAudio(audioFrame)
-      }
-    })
-    if (version !== lifecycleVersion || microphone !== currentMicrophone) {
-      // stop() may have run while getUserMedia was pending; stop again after
-      // start resolves so any late-acquired browser resources are released.
-      await currentMicrophone.stop()
-      return
-    }
-
-    const query = new URLSearchParams({ sample_rate: String(sampleRate) })
-    // 标准吉他保持原始 URL；仅非标准预设传递目标音符。
-    if (selectedPreset.value !== 'standard') {
-      query.set('target_notes', JSON.stringify(activeTargetNotes.value))
-    }
-    websocketUrl.search = query.toString()
-    currentWebSocket = new TunerWebSocket(websocketUrl.toString())
-    websocket = currentWebSocket
-    
-    currentWebSocket.onOpen(() => {
-      if (version !== lifecycleVersion || websocket !== currentWebSocket) return
-      isConnected.value = true
-      connecting.value = false
-      reconnecting.value = false
-      console.log('WebSocket connected successfully')
-    })
-    
-    currentWebSocket.onMessage((data) => {
-      if (version !== lifecycleVersion || websocket !== currentWebSocket) return
-      if ('error' in data) {
-        void failSession(data.error, currentWebSocket, version)
-        return
-      }
-      // 成功结果同样含有 silence:false；静音消息是否清屏由后端防抖结果决定。
-      if (isSilenceResponse(data)) {
-        tunerStore.handleSilence(data.clear_display)
-        return
-      }
-      if (data.signal_state === 'unstable') {
-        tunerStore.markUnstable(data)
-        return
-      }
-      tunerStore.updateResult(data)
-    })
-    
-    currentWebSocket.onError((error) => {
-      if (version !== lifecycleVersion || websocket !== currentWebSocket) return
-      console.error('WebSocket error:', error)
-      void failSession('连接失败，请检查后端服务是否运行', currentWebSocket, version)
-    })
-    
-    currentWebSocket.onClose(() => {
-      if (version !== lifecycleVersion || websocket !== currentWebSocket) return
-      // 非显式关闭保留 TunerWebSocket 自身的自动重连及当前麦克风会话。
-      // 会话仍然存活，所以继续展示“停止调音”，避免用户误建第二个会话。
-      reconnecting.value = true
-      connecting.value = false
-    })
-    
-    await currentWebSocket.connect()
-  } catch (error) {
-    if (version === lifecycleVersion) {
-      console.error('Failed to connect WebSocket:', error)
-      connectionError.value = error instanceof Error && (
-        error.message.includes('麦克风')
-        || error.message.startsWith('VITE_BACKEND_WS_ORIGIN')
-      )
-        ? error.message
-        : '连接失败，请检查麦克风权限、网络和后端服务'
-      lifecycleVersion++
-      await releaseResources()
-      isConnected.value = false
-      connecting.value = false
-      reconnecting.value = false
-    }
-  }
+function applyResult(result: LocalTuningResult): void {
+  if (isSilenceResponse(result)) tunerStore.handleSilence(result.clear_display)
+  else if (result.signal_state === 'unstable') tunerStore.markUnstable(result)
+  else tunerStore.updateResult(result)
 }
+const { connected: isConnected, connecting, error: connectionError, start, stop: disconnectTuning } =
+  useLocalGuitar('tuner', applyResult, () => tunerStore.reset())
 
-async function releaseResources(): Promise<void> {
-  // 先摘除引用，确保错误回调与 connect() rejection 并发清理时仍只释放一次。
-  const currentWebSocket = websocket
-  const currentMicrophone = microphone
-  websocket = null
-  microphone = null
-  reconnecting.value = false
-  currentWebSocket?.close()
-  await currentMicrophone?.stop()
+async function startTuning(): Promise<void> {
+  // 将本轮目标快照传给 Worker，避免识别期间配置变化。
+  await start([...activeTargetNotes.value])
 }
-
-async function failSession(
-  message: string,
-  source: TunerWebSocket,
-  version: number,
-): Promise<void> {
-  if (version !== lifecycleVersion || websocket !== source) return
-  connectionError.value = message
-  lifecycleVersion++
-  await releaseResources()
-  isConnected.value = false
-  connecting.value = false
-  tunerStore.reset()
-}
-
-// 断开WebSocket连接
-const disconnectWebSocket = async () => {
-  lifecycleVersion++
-  await releaseResources()
-  isConnected.value = false
-  connecting.value = false
-  tunerStore.reset()
-}
-
-// 组件卸载时清理
-onUnmounted(() => {
-  void disconnectWebSocket()
-})
-
 </script>
 
 <style scoped>

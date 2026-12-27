@@ -23,7 +23,7 @@
 - 不用合成 PCM、录音回放或历史截图冒充真实乐器验收。
 
 详细的实现调用链和协议边界见
-[docs/IMPLEMENTATION_LOG_2026-09-12.md](docs/IMPLEMENTATION_LOG_2026-09-12.md)。
+[docs/records/development/IMPLEMENTATION_LOG_2026-09-12.md](docs/records/development/IMPLEMENTATION_LOG_2026-09-12.md)。
 
 ## 1. 项目目标
 
